@@ -36,6 +36,8 @@ import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.MainViewModel
 import com.shoucaimiao.app.ui.editor.SubscriptionEditorScreen
 import com.shoucaimiao.app.ui.home.HomeScreen
+import com.shoucaimiao.app.ui.stats.StatsScreen
+import com.shoucaimiao.app.ui.urgent.UrgentReportScreen
 
 object AppRoutes {
     const val HOME = "home"
@@ -180,13 +182,17 @@ fun ShoucaimiaoNavApp(
             }
 
             composable(AppRoutes.URGENT) {
-                urgentScreenContent(uiState) { id ->
-                    navController.navigate(AppRoutes.editorEdit(id))
-                }
+                UrgentReportScreen(
+                    uiState = uiState,
+                    onEditSubscription = { id -> navController.navigate(AppRoutes.editorEdit(id)) },
+                    onMarkRenewed = viewModel::markRenewed,
+                    onMarkCancelled = viewModel::markCancelled,
+                    onSnooze = viewModel::snooze
+                )
             }
 
             composable(AppRoutes.STATS) {
-                statsScreenContent(uiState)
+                StatsScreen(uiState = uiState)
             }
 
             composable(AppRoutes.SETTINGS) {
