@@ -1,0 +1,42 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left & Right Cat Ears -->
+    <path
+        android:fillColor="#E67E22"
+        android:pathData="M30,46 L28,25 L45,36 Z" />
+    <path
+        android:fillColor="#E67E22"
+        android:pathData="M78,46 L80,25 L63,36 Z" />
+    <!-- Inner Ears -->
+    <path
+        android:fillColor="#FADBD8"
+        android:pathData="M32,43 L31,30 L42,37 Z" />
+    <path
+        android:fillColor="#FADBD8"
+        android:pathData="M76,43 L77,30 L66,37 Z" />
+    <!-- Cat Face -->
+    <path
+        android:fillColor="#F39C12"
+        android:pathData="M54,34 C37,34 26,45 26,58 C26,71 37,80 54,80 C71,80 82,71 82,58 C82,45 71,34 54,34 Z" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#3E2723"
+        android:pathData="M43,54m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+    <path
+        android:fillColor="#3E2723"
+        android:pathData="M65,54m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+    <!-- Nose & Smile -->
+    <path
+        android:fillColor="#D35400"
+        android:pathData="M51,60 L57,60 L54,64 Z" />
+    <!-- Lucky Coin Badge at Chin -->
+    <path
+        android:fillColor="#F1C40F"
+        android:pathData="M54,75m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <path
+        android:fillColor="#B7950B"
+        android:pathData="M51,72h6v6h-6z" />
+</vector>

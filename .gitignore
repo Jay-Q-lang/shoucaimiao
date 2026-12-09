@@ -1,0 +1,50 @@
+# Built application files
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+bin/
+gen/
+out/
+release/
+
+# Gradle files
+.gradle/
+build/
+**/build/
+
+# Local configuration file (sdk path, etc.)
+local.properties
+/local.properties
+
+# Signing & Keystore files (NEVER commit)
+*.keystore
+*.jks
+keystore.properties
+
+# Secrets & API Keys (NEVER commit)
+.env
+*.env
+.env.*
+*secret*.properties
+*secret*.json
+*secret*.xml
+*apikey*
+*api_key*
+api_keys.xml
+
+# Android Studio / IntelliJ IDEA
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+
+# OS-specific files
+.DS_Store
+Thumbs.db
+
+# Agent temporary workspace
+.superpowers/
