@@ -1,0 +1,296 @@
+package com.shoucaimiao.app.notification
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.shoucaimiao.app.R
+import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.model.Subscription
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * 独立封装的红米 K80（小米 HyperOS / Android 15）通知与桌面图标角标管理模块。
+ *
+ * 设计要点：
+ * 1. 小米 HyperOS 桌面数字角标跟随应用在状态栏中的活跃通知数量（以及每条通知的 messageCount / setNumber）。
+ * 2. 严格维护「1 个待处理且未静默的订阅 === 1 条独立活跃通知」，单条通知 setNumber(1)，
+ *    这样 N 个待处理订阅在 HyperOS 桌面上恰好显示数字 N。
+ * 3. 处理完任意一条（已续费 / 已取消 / 稍后提醒）立即取消对应 notificationId，角标实时减 1，归零自动消失。
+ */
+class HyperOsBadgeManager(private val context: Context) {
+
+    companion object {
+        const val SUBSCRIPTION_NOTIF_BASE_ID = 10_000
+        const val SUMMARY_NOTIF_ID = 9_001
+        const val TEST_NOTIF_ID = 9_999
+
+        const val EXTRA_OPEN_URGENT_REPORT = "extra_open_urgent_report"
+        const val EXTRA_SUBSCRIPTION_ID = "extra_subscription_id"
+
+        const val ACTION_MARK_RENEWED = "com.shoucaimiao.app.action.MARK_RENEWED"
+        const val ACTION_MARK_CANCELLED = "com.shoucaimiao.app.action.MARK_CANCELLED"
+        const val ACTION_SNOOZE = "com.shoucaimiao.app.action.SNOOZE"
+        const val ACTION_DISMISS_TEST = "com.shoucaimiao.app.action.DISMISS_TEST"
+
+        private const val MAIN_ACTIVITY_CLASS = "com.shoucaimiao.app.MainActivity"
+        private const val ACTION_RECEIVER_CLASS =
+            "com.shoucaimiao.app.notification.receiver.NotificationActionReceiver"
+
+        fun notificationIdFor(subscriptionId: Long): Int =
+            SUBSCRIPTION_NOTIF_BASE_ID + (subscriptionId % 1_000_000L).toInt()
+    }
+
+    fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    /**
+     * 同步当前所有订阅的状态栏通知与红米 K80 桌面角标。
+     * @param forceAlert 是否触发声音/横幅提醒（定时闹钟到点传 true；App 内部编辑列表同步传 false 避免频繁响铃）。
+     */
+    fun syncPendingNotifications(
+        subscriptions: List<Subscription>,
+        today: LocalDate,
+        now: Instant = Instant.now(),
+        showDailySummary: Boolean = false,
+        forceAlert: Boolean = false
+    ) {
+        NotificationChannelHelper.ensureChannelsCreated(context)
+        if (!hasNotificationPermission()) return
+
+        val systemManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val notifiableSubs = subscriptions
+            .filter { DueWindowEvaluator.shouldShowNotification(it, now, today) }
+            .sortedBy { DueWindowEvaluator.daysUntilDue(it, today) }
+
+        val activeTargetIds = notifiableSubs.map { notificationIdFor(it.id) }.toSet()
+
+        // 清理已不再属于待处理（已续费、已取消、稍后提醒、改期或已删除）的历史通知，确保角标精确归位
+        for (statusBarNotif in systemManager.activeNotifications) {
+            val id = statusBarNotif.id
+            if (id >= SUBSCRIPTION_NOTIF_BASE_ID && id !in activeTargetIds) {
+                systemManager.cancel(id)
+            }
+        }
+
+        // 为每个待处理订阅发送/刷新恰好 1 条独立常驻通知
+        for (sub in notifiableSubs) {
+            postSingleSubscriptionNotification(systemManager, sub, today, forceAlert)
+        }
+
+        // 每日紧急报告汇总通知（仅在用户开启且有待处理项时发送，使用关闭角标渠道）
+        if (showDailySummary && notifiableSubs.isNotEmpty()) {
+            postDailySummaryNotification(systemManager, notifiableSubs, forceAlert)
+        } else {
+            systemManager.cancel(SUMMARY_NOTIF_ID)
+        }
+    }
+
+    fun cancelSubscriptionNotification(subscriptionId: Long) {
+        val systemManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        systemManager.cancel(notificationIdFor(subscriptionId))
+    }
+
+    fun sendTestNotification(): Boolean {
+        NotificationChannelHelper.ensureChannelsCreated(context)
+        if (!hasNotificationPermission()) return false
+
+        val systemManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val openIntent = buildOpenUrgentReportPendingIntent(requestCode = TEST_NOTIF_ID)
+        val dismissIntent = PendingIntent.getBroadcast(
+            context,
+            TEST_NOTIF_ID,
+            Intent(ACTION_DISMISS_TEST).apply {
+                component = ComponentName(context.packageName, ACTION_RECEIVER_CLASS)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(
+            context,
+            NotificationChannelHelper.CHANNEL_URGENT_SUBSCRIPTION
+        )
+            .setSmallIcon(R.drawable.ic_cat_notification)
+            .setContentTitle("🐱 守财喵通知体检成功喵！")
+            .setContentText("主人，横幅悬浮、提醒铃声与红米K80桌面角标都准备就绪啦～")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "主人，如果你看到了这条通知，说明通知权限正常喵！现在可以退回桌面看看「守财喵」图标右上角有没有出现数字角标，测完点下方按钮即可清除～"
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setNumber(1)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "收到喵（清除测试）", dismissIntent)
+            .build()
+
+        applyMiuiMessageCountIfSupported(notification, 1)
+        systemManager.notify(TEST_NOTIF_ID, notification)
+        return true
+    }
+
+    fun cancelTestNotification() {
+        val systemManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        systemManager.cancel(TEST_NOTIF_ID)
+    }
+
+    private fun postSingleSubscriptionNotification(
+        systemManager: NotificationManager,
+        subscription: Subscription,
+        today: LocalDate,
+        forceAlert: Boolean
+    ) {
+        val notifId = notificationIdFor(subscription.id)
+        val copy = CatCopywriter.buildCopy(subscription, today)
+        val openPendingIntent = buildOpenUrgentReportPendingIntent(requestCode = notifId)
+
+        val renewedIntent = buildActionPendingIntent(
+            action = ACTION_MARK_RENEWED,
+            subscriptionId = subscription.id,
+            requestCode = notifId * 10 + 1
+        )
+        val cancelledIntent = buildActionPendingIntent(
+            action = ACTION_MARK_CANCELLED,
+            subscriptionId = subscription.id,
+            requestCode = notifId * 10 + 2
+        )
+        val snoozeIntent = buildActionPendingIntent(
+            action = ACTION_SNOOZE,
+            subscriptionId = subscription.id,
+            requestCode = notifId * 10 + 3
+        )
+
+        val notification = NotificationCompat.Builder(
+            context,
+            NotificationChannelHelper.CHANNEL_URGENT_SUBSCRIPTION
+        )
+            .setSmallIcon(R.drawable.ic_cat_notification)
+            .setContentTitle(copy.title)
+            .setContentText(copy.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(copy.expandedBody))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(!forceAlert)
+            .setNumber(1)
+            .setContentIntent(openPendingIntent)
+            .addAction(0, "已续费", renewedIntent)
+            .addAction(0, "已取消", cancelledIntent)
+            .addAction(0, "稍后提醒", snoozeIntent)
+            .build()
+
+        notification.flags =
+            notification.flags or Notification.FLAG_NO_CLEAR or Notification.FLAG_ONGOING_EVENT
+        applyMiuiMessageCountIfSupported(notification, 1)
+
+        systemManager.notify(notifId, notification)
+    }
+
+    private fun postDailySummaryNotification(
+        systemManager: NotificationManager,
+        pendingSubs: List<Subscription>,
+        forceAlert: Boolean
+    ) {
+        val totalCents = pendingSubs.sumOf { it.priceCents }
+        val totalYuan = BigDecimal.valueOf(totalCents)
+            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+            .toPlainString()
+
+        val notification = NotificationCompat.Builder(
+            context,
+            NotificationChannelHelper.CHANNEL_DAILY_SUMMARY
+        )
+            .setSmallIcon(R.drawable.ic_cat_notification)
+            .setContentTitle("🐾 守财喵紧急报告：${pendingSubs.size} 项订阅待处理")
+            .setContentText("这几天预计将扣款 ¥$totalYuan 喵，点开查看取消路径并一键处理～")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setNumber(0)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(!forceAlert)
+            .setContentIntent(buildOpenUrgentReportPendingIntent(requestCode = SUMMARY_NOTIF_ID))
+            .build()
+
+        applyMiuiMessageCountIfSupported(notification, 0)
+        systemManager.notify(SUMMARY_NOTIF_ID, notification)
+    }
+
+    private fun buildOpenUrgentReportPendingIntent(requestCode: Int): PendingIntent {
+        val intent = Intent().apply {
+            component = ComponentName(context.packageName, MAIN_ACTIVITY_CLASS)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_URGENT_REPORT, true)
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildActionPendingIntent(
+        action: String,
+        subscriptionId: Long,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(action).apply {
+            component = ComponentName(context.packageName, ACTION_RECEIVER_CLASS)
+            putExtra(EXTRA_SUBSCRIPTION_ID, subscriptionId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /**
+     * 小米 MIUI / HyperOS 兼容增强：尝试为单条通知写入 extraNotification.messageCount。
+     * 在 HyperOS 上桌面启动器会将所有活跃通知的 messageCount 相加显示为角标数字。
+     */
+    private fun applyMiuiMessageCountIfSupported(notification: Notification, count: Int) {
+        runCatching {
+            val field = notification.javaClass.getDeclaredField("extraNotification")
+            val extraNotification = field.get(notification) ?: return
+            val method = extraNotification.javaClass.getDeclaredMethod(
+                "setMessageCount",
+                Int::class.javaPrimitiveType
+            )
+            method.isAccessible = true
+            method.invoke(extraNotification, count)
+        }
+    }
+}
