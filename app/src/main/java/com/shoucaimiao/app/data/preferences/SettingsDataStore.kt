@@ -1,0 +1,115 @@
+package com.shoucaimiao.app.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "shoucaimiao_settings")
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("浅色模式"),
+    DARK("深色模式")
+}
+
+data class AppSettings(
+    val reminderHour: Int = 9,
+    val reminderMinute: Int = 0,
+    val dailySummaryEnabled: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val autostartConfirmed: Boolean = false,
+    val badgeConfirmed: Boolean = false,
+    val recentTaskLockConfirmed: Boolean = false,
+    // 第二阶段 AI 多模态录入配置预留位（第一阶段完全离线不使用，绝不硬编码任何密钥）
+    val aiApiBaseUrl: String = "",
+    val aiModelName: String = ""
+) {
+    val formattedReminderTime: String
+        get() = "%02d:%02d".format(reminderHour, reminderMinute)
+}
+
+class SettingsDataStore(private val context: Context) {
+
+    private object Keys {
+        val REMINDER_HOUR = intPreferencesKey("reminder_hour")
+        val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
+        val DAILY_SUMMARY_ENABLED = booleanPreferencesKey("daily_summary_enabled")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val AUTOSTART_CONFIRMED = booleanPreferencesKey("autostart_confirmed")
+        val BADGE_CONFIRMED = booleanPreferencesKey("badge_confirmed")
+        val RECENT_TASK_LOCK_CONFIRMED = booleanPreferencesKey("recent_task_lock_confirmed")
+        // Phase 2 reserved keys
+        val AI_API_BASE_URL = stringPreferencesKey("ai_api_base_url")
+        val AI_MODEL_NAME = stringPreferencesKey("ai_model_name")
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
+        val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
+        val theme = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
+        AppSettings(
+            reminderHour = (prefs[Keys.REMINDER_HOUR] ?: 9).coerceIn(0, 23),
+            reminderMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
+            dailySummaryEnabled = prefs[Keys.DAILY_SUMMARY_ENABLED] ?: false,
+            themeMode = theme,
+            autostartConfirmed = prefs[Keys.AUTOSTART_CONFIRMED] ?: false,
+            badgeConfirmed = prefs[Keys.BADGE_CONFIRMED] ?: false,
+            recentTaskLockConfirmed = prefs[Keys.RECENT_TASK_LOCK_CONFIRMED] ?: false,
+            aiApiBaseUrl = prefs[Keys.AI_API_BASE_URL] ?: "",
+            aiModelName = prefs[Keys.AI_MODEL_NAME] ?: ""
+        )
+    }
+
+    suspend fun getSettingsOnce(): AppSettings = settingsFlow.first()
+
+    suspend fun updateReminderTime(hour: Int, minute: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.REMINDER_HOUR] = hour.coerceIn(0, 23)
+            prefs[Keys.REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setDailySummaryEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.DAILY_SUMMARY_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setAutostartConfirmed(confirmed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AUTOSTART_CONFIRMED] = confirmed
+        }
+    }
+
+    suspend fun setBadgeConfirmed(confirmed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.BADGE_CONFIRMED] = confirmed
+        }
+    }
+
+    suspend fun setRecentTaskLockConfirmed(confirmed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.RECENT_TASK_LOCK_CONFIRMED] = confirmed
+        }
+    }
+
+    suspend fun updatePhase2AiConfigPlaceholder(baseUrl: String, modelName: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AI_API_BASE_URL] = baseUrl.trim()
+            prefs[Keys.AI_MODEL_NAME] = modelName.trim()
+        }
+    }
+}

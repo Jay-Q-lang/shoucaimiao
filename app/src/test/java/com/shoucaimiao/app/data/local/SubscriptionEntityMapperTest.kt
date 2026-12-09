@@ -1,0 +1,62 @@
+package com.shoucaimiao.app.data.local
+
+import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.Subscription
+import com.shoucaimiao.app.domain.model.SubscriptionSource
+import com.shoucaimiao.app.domain.model.SubscriptionStatus
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+
+class SubscriptionEntityMapperTest {
+
+    @Test
+    fun `round-trip Subscription to SubscriptionEntity preserves all fields including currency, source and trial`() {
+        val created = Instant.ofEpochMilli(1_760_000_000_000L)
+        val updated = Instant.ofEpochMilli(1_760_000_500_000L)
+        val snoozed = Instant.ofEpochMilli(1_760_010_000_000L)
+        val original = Subscription(
+            id = 42L,
+            name = "Claude Pro",
+            category = "AI服务",
+            priceCents = 14500L,
+            currency = "CNY",
+            cycleType = CycleType.CUSTOM_DAYS,
+            customCycleDays = 30,
+            nextDueDate = LocalDate.of(2026, 7, 31),
+            anchorDay = 31,
+            autoRenew = true,
+            isTrial = true,
+            trialEndDate = LocalDate.of(2026, 7, 15),
+            payMethod = "信用卡自动扣款",
+            cancelPath = "设置 -> Billing -> Cancel plan",
+            note = "主力模型",
+            status = SubscriptionStatus.ACTIVE,
+            pendingConfirm = true,
+            snoozedUntil = snoozed,
+            source = SubscriptionSource.AI,
+            createdAt = created,
+            updatedAt = updated
+        )
+
+        val entity = original.toEntity()
+        val restored = entity.toDomain()
+
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun `Converters serialize and deserialize LocalDate, Instant and Enums safely`() {
+        val converters = Converters()
+        val date = LocalDate.of(2026, 2, 28)
+        assertEquals(date, converters.toLocalDate(converters.fromLocalDate(date)))
+
+        val instant = Instant.ofEpochMilli(1_765_000_123_456L)
+        assertEquals(instant, converters.toInstant(converters.fromInstant(instant)))
+
+        assertEquals(CycleType.QUARTERLY, converters.toCycleType(converters.fromCycleType(CycleType.QUARTERLY)))
+        assertEquals(SubscriptionStatus.PAUSED, converters.toStatus(converters.fromStatus(SubscriptionStatus.PAUSED)))
+        assertEquals(SubscriptionSource.AI, converters.toSource(converters.fromSource(SubscriptionSource.AI)))
+    }
+}
