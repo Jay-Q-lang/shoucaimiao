@@ -36,6 +36,8 @@ import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.MainViewModel
 import com.shoucaimiao.app.ui.editor.SubscriptionEditorScreen
 import com.shoucaimiao.app.ui.home.HomeScreen
+import com.shoucaimiao.app.ui.settings.HealthCheckScreen
+import com.shoucaimiao.app.ui.settings.SettingsScreen
 import com.shoucaimiao.app.ui.stats.StatsScreen
 import com.shoucaimiao.app.ui.urgent.UrgentReportScreen
 
@@ -62,19 +64,7 @@ private val TOP_LEVEL_ROUTES = setOf(
 fun ShoucaimiaoNavApp(
     viewModel: MainViewModel,
     openUrgentReportSignal: Int,
-    onConsumeUrgentReportSignal: () -> Unit,
-    urgentScreenContent: @Composable (MainUiState, (Long) -> Unit) -> Unit = { _, _ ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("紧急报告加载中...") }
-    },
-    statsScreenContent: @Composable (MainUiState) -> Unit = {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("统计加载中...") }
-    },
-    settingsScreenContent: @Composable (MainUiState, () -> Unit) -> Unit = { _, _ ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("设置加载中...") }
-    },
-    healthCheckScreenContent: @Composable (MainUiState, () -> Unit) -> Unit = { _, _ ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("通知体检加载中...") }
-    }
+    onConsumeUrgentReportSignal: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val toastMsg by viewModel.toastMessage.collectAsStateWithLifecycle()
@@ -196,15 +186,26 @@ fun ShoucaimiaoNavApp(
             }
 
             composable(AppRoutes.SETTINGS) {
-                settingsScreenContent(uiState) {
-                    navController.navigate(AppRoutes.HEALTH_CHECK)
-                }
+                SettingsScreen(
+                    uiState = uiState,
+                    onOpenHealthCheck = { navController.navigate(AppRoutes.HEALTH_CHECK) },
+                    onUpdateReminderTime = viewModel::updateReminderTime,
+                    onSetDailySummaryEnabled = viewModel::setDailySummaryEnabled,
+                    onSetThemeMode = viewModel::setThemeMode,
+                    onImportSubscriptions = viewModel::replaceOrMergeImportedSubscriptions,
+                    onShowMessage = viewModel::showMessage
+                )
             }
 
             composable(AppRoutes.HEALTH_CHECK) {
-                healthCheckScreenContent(uiState) {
-                    navController.popBackStack()
-                }
+                HealthCheckScreen(
+                    uiState = uiState,
+                    onBack = { navController.popBackStack() },
+                    onSetAutostartConfirmed = viewModel::setAutostartConfirmed,
+                    onSetBadgeConfirmed = viewModel::setBadgeConfirmed,
+                    onSetRecentTaskLockConfirmed = viewModel::setRecentTaskLockConfirmed,
+                    onSendTestNotification = viewModel::sendTestNotification
+                )
             }
 
             composable(AppRoutes.EDITOR_NEW) {
