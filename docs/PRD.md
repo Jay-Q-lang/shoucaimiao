@@ -8,8 +8,7 @@
 
 ## 2. 技术约束（第一阶段 v0.1.0）
 - **开发架构**：Kotlin + Jetpack Compose + Material 3，清晰分层（`data` / `domain` / `notification` / `ui`）
-- **本地存储**：Room（SQLite）存储订阅数据；Preferences DataStore 存储提醒时间等偏好配置
-- **离线隐私**：无后端、无账号体系、**第一阶段完全离线**（不申请网络权限，不在代码中硬编码任何密钥）
+- **本地存储与隐私边界**：Room（SQLite，当前 `version = 2`）存储全部个人订阅数据；Preferences DataStore 存储提醒时间、汇率缓存等配置。无后端、无账号体系；`v0.1.1` 起仅使用网络拉取公开外币汇率并缓存本地，绝不上传任何个人订阅数据，也不硬编码任何密钥
 - **高可靠定时**：`AlarmManager` 精准闹钟 + `WorkManager` 每日兜底核对 + 开机广播重排 + 打开 App 即时核对补发
 
 ## 3. 数据模型（Subscription）
@@ -17,11 +16,12 @@
 | :--- | :--- | :--- |
 | `id` | `Long` | 自增主键 |
 | `name` | `String` | 订阅名称 |
-| `category` | `String` | 订阅分类（影音娱乐、效率工具、云存储、AI 服务、生活会员、其他） |
-| `priceCents` | `Long` | 价格（以分为单位存储，界面展示为人民币元，避免浮点精度误差） |
-| `currency` | `String` | 币种预留字段，默认 `CNY` |
+| `category` | `String` | 订阅分类（影视娱乐、手机号/通信、AI服务、效率工具、云存储、游戏会员、网络/服务器、生活购物、阅读学习、其他，支持自定义） |
+| `priceCents` | `Long` | 原币种金额（乘以 100 的整数存储，避免浮点精度误差） |
+| `currency` | `String` | 支付币种代码（默认 `CNY`，支持 `HKD`、`USD`、`JPY`、`EUR`、`GBP`、`TWD`、`SGD`、`MYR`、`KRW`、`TRY` 等） |
 | `cycleType` | `Enum` | 计费周期：`MONTHLY`（月）/ `QUARTERLY`（季）/ `YEARLY`（年）/ `CUSTOM_DAYS`（自定义天数） |
 | `customCycleDays` | `Int?` | 自定义周期天数（仅 `CUSTOM_DAYS` 使用） |
+| `startDate` | `LocalDate?` | 首次订阅日期（选填；填入选定周期后自动无漂移换算下次扣款日与锚定日） |
 | `nextDueDate` | `LocalDate` | 下次扣款日 / 到期日 |
 | `anchorDay` | `Int` | 锚定日（1~31），用于月底顺延与防日期漂移 |
 | `autoRenew` | `Boolean` | 是否自动续费 |
