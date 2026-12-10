@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -31,6 +33,12 @@ import java.time.LocalDate
  * 3. 处理完任意一条（已续费 / 已取消 / 稍后提醒）立即取消对应 notificationId，角标实时减 1，归零自动消失。
  */
 class HyperOsBadgeManager(private val context: Context) {
+
+    private val catAvatarBitmap: Bitmap? by lazy {
+        runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.img_cat_avatar)
+        }.getOrNull()
+    }
 
     companion object {
         const val SUBSCRIPTION_NOTIF_BASE_ID = 10_000
@@ -137,6 +145,7 @@ class HyperOsBadgeManager(private val context: Context) {
             NotificationChannelHelper.CHANNEL_URGENT_SUBSCRIPTION
         )
             .setSmallIcon(R.drawable.ic_cat_notification)
+            .setLargeIcon(catAvatarBitmap)
             .setContentTitle("🐱 守财喵通知体检成功喵！")
             .setContentText("主人，横幅悬浮、提醒铃声与红米K80桌面角标都准备就绪啦～")
             .setStyle(
@@ -196,6 +205,7 @@ class HyperOsBadgeManager(private val context: Context) {
             NotificationChannelHelper.CHANNEL_URGENT_SUBSCRIPTION
         )
             .setSmallIcon(R.drawable.ic_cat_notification)
+            .setLargeIcon(catAvatarBitmap)
             .setContentTitle(copy.title)
             .setContentText(copy.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(copy.expandedBody))
@@ -238,6 +248,7 @@ class HyperOsBadgeManager(private val context: Context) {
             NotificationChannelHelper.CHANNEL_DAILY_SUMMARY
         )
             .setSmallIcon(R.drawable.ic_cat_notification)
+            .setLargeIcon(catAvatarBitmap)
             .setContentTitle("🐾 守财喵紧急报告：${pendingSubs.size} 项订阅待处理")
             .setContentText("这几天预计将扣款 ¥$totalYuan 喵，点开查看取消路径并一键处理～")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
