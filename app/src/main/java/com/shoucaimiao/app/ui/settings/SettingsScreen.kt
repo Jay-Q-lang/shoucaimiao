@@ -57,6 +57,7 @@ import com.shoucaimiao.app.BuildConfig
 import com.shoucaimiao.app.R
 import com.shoucaimiao.app.data.backup.BackupManager
 import com.shoucaimiao.app.data.preferences.ThemeMode
+import com.shoucaimiao.app.domain.model.AndroidOemResolver
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.ui.MainUiState
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val oemProfile = remember { AndroidOemResolver.currentDevice() }
 
     var showTimePicker by remember { mutableStateOf(false) }
     var pendingImportedList by remember { mutableStateOf<List<Subscription>?>(null) }
@@ -166,7 +168,7 @@ fun SettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. 通知体检醒目入口（红米K80专项）
+            // 1. 通知体检醒目入口（全安卓品牌自动识别）
             item(key = "health_check_entry") {
                 Card(
                     modifier = Modifier
@@ -187,14 +189,14 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "🩺 红米 K80 通知与桌面角标体检",
+                                text = "🩺 通知、后台保活与桌面角标体检",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "一键检测通知、精准闹钟、无限制省电、小米自启动与桌面角标并发送测试通知",
+                                text = "当前设备：${oemProfile.deviceSummary}（${oemProfile.brandDisplayName}）· 一键检测并直达系统设置",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -256,7 +258,7 @@ fun SettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("额外发送每日紧急报告汇总通知", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "建议保持关闭以确保红米 K80 桌面角标数字严格等于待处理订阅条数（点击任意单条订阅通知正文同样直达紧急报告页）",
+                                    text = "建议保持关闭以确保桌面数字角标严格等于待处理订阅条数（点击任意单条订阅通知正文同样直达紧急报告页）",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -439,13 +441,13 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "守财喵 v${BuildConfig.VERSION_NAME} · 智能管家预告（v0.2）",
+                                text = "守财喵 v${BuildConfig.VERSION_NAME} · 全安卓通用版",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "所有订阅数据 100% 本地存储（仅拉取公开汇率）。下一阶段 v0.2 将支持自定义 AI API、截图录入，以及 Club Sim 保号等订阅规则的关键节点联网巡检喵～",
+                                text = "所有订阅数据 100% 本地存储（仅拉取公开汇率），已自动适配主流安卓机型。后续版本将陆续推出「🔒 加密图文备忘录」与「v0.2 AI 智能管家」喵～",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
