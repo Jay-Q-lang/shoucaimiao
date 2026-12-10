@@ -1,16 +1,13 @@
 package com.shoucaimiao.app.ui.navigation
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -22,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -109,15 +107,27 @@ fun ShoucaimiaoNavApp(
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
+                val homeSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.HOME } == true
+                val urgentSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.URGENT } == true
+                val statsSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.STATS } == true
+                val settingsSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.SETTINGS } == true
+
                 NavigationBar {
                     NavigationBarItem(
-                        selected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.HOME } == true,
+                        selected = homeSelected,
                         onClick = { navigateTopLevel(AppRoutes.HOME) },
-                        icon = { Icon(Icons.Default.Home, contentDescription = "首页") },
+                        icon = {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_anime_nav_home),
+                                contentDescription = "首页",
+                                alpha = if (homeSelected) 1f else 0.65f,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        },
                         label = { Text("首页") }
                     )
                     NavigationBarItem(
-                        selected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.URGENT } == true,
+                        selected = urgentSelected,
                         onClick = { navigateTopLevel(AppRoutes.URGENT) },
                         icon = {
                             BadgedBox(
@@ -127,26 +137,40 @@ fun ShoucaimiaoNavApp(
                                     }
                                 }
                             ) {
-                                Icon(Icons.Default.Notifications, contentDescription = "紧急报告")
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_anime_nav_urgent),
+                                    contentDescription = "紧急报告",
+                                    alpha = if (urgentSelected) 1f else 0.65f,
+                                    modifier = Modifier.size(28.dp)
+                                )
                             }
                         },
                         label = { Text("紧急报告") }
                     )
                     NavigationBarItem(
-                        selected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.STATS } == true,
+                        selected = statsSelected,
                         onClick = { navigateTopLevel(AppRoutes.STATS) },
                         icon = {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_stats_chart),
-                                contentDescription = "统计"
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_anime_nav_stats),
+                                contentDescription = "统计",
+                                alpha = if (statsSelected) 1f else 0.65f,
+                                modifier = Modifier.size(28.dp)
                             )
                         },
                         label = { Text("统计") }
                     )
                     NavigationBarItem(
-                        selected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.SETTINGS } == true,
+                        selected = settingsSelected,
                         onClick = { navigateTopLevel(AppRoutes.SETTINGS) },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = "设置") },
+                        icon = {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_anime_nav_settings),
+                                contentDescription = "设置",
+                                alpha = if (settingsSelected) 1f else 0.65f,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        },
                         label = { Text("设置") }
                     )
                 }
@@ -192,6 +216,7 @@ fun ShoucaimiaoNavApp(
                     onUpdateReminderTime = viewModel::updateReminderTime,
                     onSetDailySummaryEnabled = viewModel::setDailySummaryEnabled,
                     onSetThemeMode = viewModel::setThemeMode,
+                    onRefreshExchangeRates = viewModel::refreshExchangeRatesNow,
                     onImportSubscriptions = viewModel::replaceOrMergeImportedSubscriptions,
                     onShowMessage = viewModel::showMessage
                 )
@@ -211,6 +236,10 @@ fun ShoucaimiaoNavApp(
             composable(AppRoutes.EDITOR_NEW) {
                 SubscriptionEditorScreen(
                     existing = null,
+                    today = uiState.today,
+                    rateTable = uiState.settings.exchangeRateTable,
+                    isRefreshingRates = uiState.isRefreshingRates,
+                    onRefreshRates = viewModel::refreshExchangeRatesNow,
                     onBack = { navController.popBackStack() },
                     onSave = { sub ->
                         viewModel.saveSubscription(sub) {
@@ -232,6 +261,10 @@ fun ShoucaimiaoNavApp(
                 if (target != null) {
                     SubscriptionEditorScreen(
                         existing = target,
+                        today = uiState.today,
+                        rateTable = uiState.settings.exchangeRateTable,
+                        isRefreshingRates = uiState.isRefreshingRates,
+                        onRefreshRates = viewModel::refreshExchangeRatesNow,
                         onBack = { navController.popBackStack() },
                         onSave = { sub ->
                             viewModel.saveSubscription(sub) {

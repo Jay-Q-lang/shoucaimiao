@@ -1,6 +1,7 @@
 package com.shoucaimiao.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -48,20 +51,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.shoucaimiao.app.R
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.model.CurrencyCatalog
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
-import com.shoucaimiao.app.ui.HomeFilter
 import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.theme.LocalAlertColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private val DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+private const val FILTER_ACTIVE = "__ACTIVE__"
+private const val FILTER_ALL = "__ALL__"
+private const val FILTER_INACTIVE = "__INACTIVE__"
+private const val FILTER_CAT_PREFIX = "CAT:"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,22 +86,40 @@ fun HomeScreen(
     onConfirmAutoRenewed: (Long) -> Unit,
     onReactivate: (Subscription) -> Unit
 ) {
-    var selectedFilter by rememberSaveable { mutableStateOf(HomeFilter.ACTIVE) }
+    var selectedFilterKey by rememberSaveable { mutableStateOf(FILTER_ACTIVE) }
+    val rateTable = uiState.settings.exchangeRateTable
+    val allCategories = Subscription.resolveFilterCategories(
+        uiState.allSubscriptions.map { it.category }
+    )
 
-    val filteredList = when (selectedFilter) {
-        HomeFilter.ACTIVE -> uiState.allSubscriptions
+    val filteredList = when {
+        selectedFilterKey == FILTER_ACTIVE -> uiState.allSubscriptions
             .filter { it.status == SubscriptionStatus.ACTIVE }
             .sortedBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
 
-        HomeFilter.ALL -> uiState.allSubscriptions
+        selectedFilterKey == FILTER_ALL -> uiState.allSubscriptions
             .sortedWith(
                 compareBy<Subscription> { it.status != SubscriptionStatus.ACTIVE }
                     .thenBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
             )
 
-        HomeFilter.INACTIVE -> uiState.allSubscriptions
+        selectedFilterKey == FILTER_INACTIVE -> uiState.allSubscriptions
             .filter { it.status != SubscriptionStatus.ACTIVE }
             .sortedByDescending { it.updatedAt }
+
+        selectedFilterKey.startsWith(FILTER_CAT_PREFIX) -> {
+            val targetCat = selectedFilterKey.removePrefix(FILTER_CAT_PREFIX)
+            uiState.allSubscriptions
+                .filter { Subscription.normalizeCategory(it.category) == targetCat }
+                .sortedWith(
+                    compareBy<Subscription> { it.status != SubscriptionStatus.ACTIVE }
+                        .thenBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
+                )
+        }
+
+        else -> uiState.allSubscriptions
+            .filter { it.status == SubscriptionStatus.ACTIVE }
+            .sortedBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
     }
 
     Scaffold(
@@ -98,8 +127,16 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_cat_avatar),
+                            contentDescription = "守财喵头像",
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "🐱 守财喵",
+                            text = "守财喵",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -147,26 +184,49 @@ fun HomeScreen(
             item(key = "filter_row") {
                 val activeCount = uiState.allSubscriptions.count { it.status == SubscriptionStatus.ACTIVE }
                 val inactiveCount = uiState.allSubscriptions.size - activeCount
-                Row(
+                val categoryCounts = uiState.allSubscriptions.groupingBy {
+                    Subscription.normalizeCategory(it.category)
+                }.eachCount()
+
+                LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    FilterChip(
-                        selected = selectedFilter == HomeFilter.ACTIVE,
-                        onClick = { selectedFilter = HomeFilter.ACTIVE },
-                        label = { Text("生效中 ($activeCount)") }
-                    )
-                    FilterChip(
-                        selected = selectedFilter == HomeFilter.ALL,
-                        onClick = { selectedFilter = HomeFilter.ALL },
-                        label = { Text("全部 (${uiState.allSubscriptions.size})") }
-                    )
-                    if (inactiveCount > 0 || selectedFilter == HomeFilter.INACTIVE) {
+                    item(key = "chip_active") {
                         FilterChip(
-                            selected = selectedFilter == HomeFilter.INACTIVE,
-                            onClick = { selectedFilter = HomeFilter.INACTIVE },
-                            label = { Text("已取消/暂停 ($inactiveCount)") }
+                            selected = selectedFilterKey == FILTER_ACTIVE,
+                            onClick = { selectedFilterKey = FILTER_ACTIVE },
+                            label = { Text("生效中 ($activeCount)") }
                         )
+                    }
+                    item(key = "chip_all") {
+                        FilterChip(
+                            selected = selectedFilterKey == FILTER_ALL,
+                            onClick = { selectedFilterKey = FILTER_ALL },
+                            label = { Text("全部 (${uiState.allSubscriptions.size})") }
+                        )
+                    }
+                    items(
+                        items = allCategories,
+                        key = { "chip_cat_$it" }
+                    ) { cat ->
+                        val catKey = "$FILTER_CAT_PREFIX$cat"
+                        val cnt = categoryCounts[cat] ?: 0
+                        val labelText = if (cnt > 0) "$cat ($cnt)" else cat
+                        FilterChip(
+                            selected = selectedFilterKey == catKey,
+                            onClick = { selectedFilterKey = catKey },
+                            label = { Text(labelText) }
+                        )
+                    }
+                    if (inactiveCount > 0 || selectedFilterKey == FILTER_INACTIVE) {
+                        item(key = "chip_inactive") {
+                            FilterChip(
+                                selected = selectedFilterKey == FILTER_INACTIVE,
+                                onClick = { selectedFilterKey = FILTER_INACTIVE },
+                                label = { Text("已取消/暂停 ($inactiveCount)") }
+                            )
+                        }
                     }
                 }
             }
@@ -174,7 +234,7 @@ fun HomeScreen(
             if (filteredList.isEmpty()) {
                 item(key = "empty_state") {
                     EmptyHomeState(
-                        filter = selectedFilter,
+                        filterKey = selectedFilterKey,
                         onAddClick = onAddClick
                     )
                 }
@@ -186,6 +246,7 @@ fun HomeScreen(
                     SubscriptionCard(
                         subscription = subscription,
                         today = uiState.today,
+                        rateTable = rateTable,
                         onClick = { onEditClick(subscription.id) },
                         onMarkRenewed = { onMarkRenewed(subscription.id) },
                         onMarkCancelled = { onMarkCancelled(subscription.id) },
@@ -254,6 +315,7 @@ private fun UrgentTopBanner(
 fun SubscriptionCard(
     subscription: Subscription,
     today: LocalDate,
+    rateTable: ExchangeRateTable,
     onClick: () -> Unit,
     onMarkRenewed: () -> Unit,
     onMarkCancelled: () -> Unit,
@@ -354,12 +416,27 @@ fun SubscriptionCard(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(horizontalAlignment = Alignment.End) {
+                    val originalPrice = CurrencyCatalog.formatOriginalPrice(
+                        priceCents = subscription.priceCents,
+                        currencyCode = subscription.currency
+                    )
+                    val approxCny = rateTable.formatApproxCny(
+                        priceCents = subscription.priceCents,
+                        currencyCode = subscription.currency
+                    )
                     Text(
-                        text = "¥${subscription.formattedPrice}",
+                        text = originalPrice,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isCritical) alerts.urgentText else MaterialTheme.colorScheme.onSurface
                     )
+                    if (approxCny != null) {
+                        Text(
+                            text = approxCny,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f)
+                        )
+                    }
                     val cycleDesc = when (subscription.cycleType) {
                         CycleType.CUSTOM_DAYS -> "每${subscription.customCycleDays ?: 30}天"
                         else -> subscription.cycleType.label
@@ -512,34 +589,41 @@ private fun TagPill(
 
 @Composable
 private fun EmptyHomeState(
-    filter: HomeFilter,
+    filterKey: String,
     onAddClick: () -> Unit
 ) {
+    val selectedCategory = filterKey.takeIf { it.startsWith(FILTER_CAT_PREFIX) }
+        ?.removePrefix(FILTER_CAT_PREFIX)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 56.dp),
+            .padding(vertical = 40.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = "🐾", style = MaterialTheme.typography.displayMedium)
+            Image(
+                painter = painterResource(id = R.drawable.img_cat_empty_ledger),
+                contentDescription = "守财喵空账本",
+                modifier = Modifier.size(148.dp)
+            )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = if (filter == HomeFilter.INACTIVE) {
-                    "还没有已取消或暂停的订阅喵～"
-                } else {
-                    "还没有记录任何订阅喵～"
+                text = when {
+                    filterKey == FILTER_INACTIVE -> "还没有已取消或暂停的订阅喵～"
+                    selectedCategory != null -> "「$selectedCategory」分类下还没有订阅喵～"
+                    else -> "还没有记录任何订阅喵～"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "把会员、网盘、宽带或试用记进来，到期前3天本喵准时提醒主人！",
+                text = "把会员、手机号保号、AI或云服务记进来，到期前3天本喵准时提醒主人！",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (filter != HomeFilter.INACTIVE) {
+            if (filterKey != FILTER_INACTIVE) {
                 Spacer(modifier = Modifier.height(16.dp))
                 AssistChip(
                     onClick = onAddClick,
