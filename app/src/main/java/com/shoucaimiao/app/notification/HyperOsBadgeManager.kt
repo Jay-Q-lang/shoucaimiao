@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.shoucaimiao.app.R
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -72,7 +73,8 @@ class HyperOsBadgeManager(private val context: Context) {
         today: LocalDate,
         now: Instant = Instant.now(),
         showDailySummary: Boolean = false,
-        forceAlert: Boolean = false
+        forceAlert: Boolean = false,
+        rateTable: ExchangeRateTable = ExchangeRateTable()
     ) {
         NotificationChannelHelper.ensureChannelsCreated(context)
         if (!hasNotificationPermission()) return
@@ -96,12 +98,12 @@ class HyperOsBadgeManager(private val context: Context) {
 
         // 为每个待处理订阅发送/刷新恰好 1 条独立常驻通知
         for (sub in notifiableSubs) {
-            postSingleSubscriptionNotification(systemManager, sub, today, forceAlert)
+            postSingleSubscriptionNotification(systemManager, sub, today, forceAlert, rateTable)
         }
 
         // 每日紧急报告汇总通知（仅在用户开启且有待处理项时发送，使用关闭角标渠道）
         if (showDailySummary && notifiableSubs.isNotEmpty()) {
-            postDailySummaryNotification(systemManager, notifiableSubs, forceAlert)
+            postDailySummaryNotification(systemManager, notifiableSubs, forceAlert, rateTable)
         } else {
             systemManager.cancel(SUMMARY_NOTIF_ID)
         }
@@ -166,10 +168,11 @@ class HyperOsBadgeManager(private val context: Context) {
         systemManager: NotificationManager,
         subscription: Subscription,
         today: LocalDate,
-        forceAlert: Boolean
+        forceAlert: Boolean,
+        rateTable: ExchangeRateTable
     ) {
         val notifId = notificationIdFor(subscription.id)
-        val copy = CatCopywriter.buildCopy(subscription, today)
+        val copy = CatCopywriter.buildCopy(subscription, today, rateTable)
         val openPendingIntent = buildOpenUrgentReportPendingIntent(requestCode = notifId)
 
         val renewedIntent = buildActionPendingIntent(
@@ -219,11 +222,14 @@ class HyperOsBadgeManager(private val context: Context) {
     private fun postDailySummaryNotification(
         systemManager: NotificationManager,
         pendingSubs: List<Subscription>,
-        forceAlert: Boolean
+        forceAlert: Boolean,
+        rateTable: ExchangeRateTable
     ) {
-        val totalCents = pendingSubs.sumOf { it.priceCents }
-        val totalYuan = BigDecimal.valueOf(totalCents)
-            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+        val totalYuan = pendingSubs
+            .fold(BigDecimal.ZERO) { acc, sub ->
+                acc.add(rateTable.convertCentsToCnyExact(sub.priceCents, sub.currency))
+            }
+            .setScale(2, RoundingMode.HALF_UP)
             .stripTrailingZeros()
             .toPlainString()
 

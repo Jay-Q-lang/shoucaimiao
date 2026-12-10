@@ -3,6 +3,7 @@ package com.shoucaimiao.app
 import android.app.Application
 import com.shoucaimiao.app.data.local.AppDatabase
 import com.shoucaimiao.app.data.preferences.SettingsDataStore
+import com.shoucaimiao.app.data.remote.ExchangeRateService
 import com.shoucaimiao.app.data.repository.SubscriptionRepositoryImpl
 import com.shoucaimiao.app.domain.repository.SubscriptionRepository
 import com.shoucaimiao.app.notification.DailyFallbackWorker
@@ -14,6 +15,7 @@ import com.shoucaimiao.app.notification.ReminderScheduler
 class AppContainer(context: Application) {
     val database: AppDatabase by lazy { AppDatabase.getInstance(context) }
     val settingsDataStore: SettingsDataStore by lazy { SettingsDataStore(context) }
+    val exchangeRateService: ExchangeRateService by lazy { ExchangeRateService(settingsDataStore) }
     val repository: SubscriptionRepository by lazy {
         SubscriptionRepositoryImpl(database.subscriptionDao())
     }
