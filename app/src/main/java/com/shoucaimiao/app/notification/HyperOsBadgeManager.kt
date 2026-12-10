@@ -24,13 +24,8 @@ import java.time.Instant
 import java.time.LocalDate
 
 /**
- * 独立封装的红米 K80（小米 HyperOS / Android 15）通知与桌面图标角标管理模块。
- *
- * 设计要点：
- * 1. 小米 HyperOS 桌面数字角标跟随应用在状态栏中的活跃通知数量（以及每条通知的 messageCount / setNumber）。
- * 2. 严格维护「1 个待处理且未静默的订阅 === 1 条独立活跃通知」，单条通知 setNumber(1)，
- *    这样 N 个待处理订阅在 HyperOS 桌面上恰好显示数字 N。
- * 3. 处理完任意一条（已续费 / 已取消 / 稍后提醒）立即取消对应 notificationId，角标实时减 1，归零自动消失。
+ * 独立封装的全安卓多品牌（小米 HyperOS / 华为 HarmonyOS / 荣耀 MagicOS / OPPO ColorOS / vivo OriginOS / 三星 One UI / 原生 Android）
+ * 状态栏常驻通知与桌面图标数字角标管理模块。
  */
 class HyperOsBadgeManager(private val context: Context) {
 
@@ -109,6 +104,9 @@ class HyperOsBadgeManager(private val context: Context) {
             postSingleSubscriptionNotification(systemManager, sub, today, forceAlert, rateTable)
         }
 
+        // 同步各品牌桌面启动器数字角标（华为/荣耀/vivo/OPPO/三星等）
+        OemLauncherBadgeHelper.updateBadgeCount(context, notifiableSubs.size)
+
         // 每日紧急报告汇总通知（仅在用户开启且有待处理项时发送，使用关闭角标渠道）
         if (showDailySummary && notifiableSubs.isNotEmpty()) {
             postDailySummaryNotification(systemManager, notifiableSubs, forceAlert, rateTable)
@@ -147,10 +145,10 @@ class HyperOsBadgeManager(private val context: Context) {
             .setSmallIcon(R.drawable.ic_cat_notification)
             .setLargeIcon(catAvatarBitmap)
             .setContentTitle("🐱 守财喵通知体检成功喵！")
-            .setContentText("主人，横幅悬浮、提醒铃声与红米K80桌面角标都准备就绪啦～")
+            .setContentText("主人，横幅悬浮、提醒铃声与桌面数字角标都准备就绪啦～")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "主人，如果你看到了这条通知，说明通知权限正常喵！现在可以退回桌面看看「守财喵」图标右上角有没有出现数字角标，测完点下方按钮即可清除～"
+                    "主人，如果你看到了这条通知，说明通知权限正常喵！现在可以退回桌面看看「守财喵」图标右上角有没有出现角标，测完点下方按钮即可清除～"
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -164,6 +162,10 @@ class HyperOsBadgeManager(private val context: Context) {
 
         applyMiuiMessageCountIfSupported(notification, 1)
         systemManager.notify(TEST_NOTIF_ID, notification)
+        val activeCount = systemManager.activeNotifications.count {
+            it.id >= SUBSCRIPTION_NOTIF_BASE_ID || it.id == TEST_NOTIF_ID
+        }.coerceAtLeast(1)
+        OemLauncherBadgeHelper.updateBadgeCount(context, activeCount)
         return true
     }
 
@@ -171,6 +173,10 @@ class HyperOsBadgeManager(private val context: Context) {
         val systemManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         systemManager.cancel(TEST_NOTIF_ID)
+        val remainingCount = systemManager.activeNotifications.count {
+            it.id >= SUBSCRIPTION_NOTIF_BASE_ID
+        }
+        OemLauncherBadgeHelper.updateBadgeCount(context, remainingCount)
     }
 
     private fun postSingleSubscriptionNotification(

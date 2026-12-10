@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.shoucaimiao.app.domain.model.AndroidOemResolver
 import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.theme.LocalAlertColors
 
@@ -64,24 +65,25 @@ fun HealthCheckScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val oemProfile = remember { AndroidOemResolver.currentDevice() }
 
     var notifGranted by remember {
-        mutableStateOf(HyperOsSettingsNavigator.isNotificationGranted(context))
+        mutableStateOf(OemSettingsNavigator.isNotificationGranted(context))
     }
     var exactAlarmGranted by remember {
-        mutableStateOf(HyperOsSettingsNavigator.isExactAlarmGranted(context))
+        mutableStateOf(OemSettingsNavigator.isExactAlarmGranted(context))
     }
     var batteryIgnored by remember {
-        mutableStateOf(HyperOsSettingsNavigator.isIgnoringBatteryOptimizations(context))
+        mutableStateOf(OemSettingsNavigator.isIgnoringBatteryOptimizations(context))
     }
 
     fun refreshSystemChecks() {
-        notifGranted = HyperOsSettingsNavigator.isNotificationGranted(context)
-        exactAlarmGranted = HyperOsSettingsNavigator.isExactAlarmGranted(context)
-        batteryIgnored = HyperOsSettingsNavigator.isIgnoringBatteryOptimizations(context)
+        notifGranted = OemSettingsNavigator.isNotificationGranted(context)
+        exactAlarmGranted = OemSettingsNavigator.isExactAlarmGranted(context)
+        batteryIgnored = OemSettingsNavigator.isIgnoringBatteryOptimizations(context)
     }
 
-    // 从小米系统设置页返回本页时自动重新检测前 3 项状态
+    // 从系统设置页返回本页时自动重新检测前 3 项状态
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -96,8 +98,8 @@ fun HealthCheckScreen(
         ActivityResultContracts.RequestPermission()
     ) {
         refreshSystemChecks()
-        if (!HyperOsSettingsNavigator.isNotificationGranted(context)) {
-            HyperOsSettingsNavigator.openNotificationSettings(context)
+        if (!OemSettingsNavigator.isNotificationGranted(context)) {
+            OemSettingsNavigator.openNotificationSettings(context)
         }
     }
 
@@ -113,7 +115,7 @@ fun HealthCheckScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("🩺 通知与保活体检（红米K80）", fontWeight = FontWeight.Bold) },
+                title = { Text("🩺 通知与保活体检", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -138,6 +140,19 @@ fun HealthCheckScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = "📱 ${oemProfile.deviceSummary} · ${oemProfile.brandDisplayName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "体检进度：已完成 $passedCount / 6 项",
                             style = MaterialTheme.typography.titleMedium,
@@ -146,7 +161,7 @@ fun HealthCheckScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "小米 HyperOS 后台管理较严格，按顺序把下面 6 项全部打上 ✓，守财喵就能准点弹窗并在桌面显示待处理数字角标喵！",
+                            text = oemProfile.healthCheckSummaryHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -159,14 +174,14 @@ fun HealthCheckScreen(
                 HealthStepCard(
                     stepNumber = 1,
                     title = "通知权限（POST_NOTIFICATIONS）",
-                    description = "允许守财喵发送到期提醒通知。点击前往开启「允许通知」「悬浮通知」与「锁屏通知」。",
+                    description = "允许守财喵发送到期提醒通知。点击前往开启「允许通知」「横幅/悬浮通知」与「锁屏通知」。",
                     isPassed = notifGranted,
                     actionText = if (notifGranted) "已开启（点击查看通知设置）" else "点击开启通知权限",
                     onClick = {
                         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            HyperOsSettingsNavigator.openNotificationSettings(context)
+                            OemSettingsNavigator.openNotificationSettings(context)
                         }
                     }
                 )
@@ -177,11 +192,11 @@ fun HealthCheckScreen(
                 HealthStepCard(
                     stepNumber = 2,
                     title = "精准闹钟权限（SCHEDULE_EXACT_ALARM）",
-                    description = "Android 15 默认可能关闭新装应用的「闹钟和提醒」权限，必须开启才能在 09:00 / 20:00 准点响铃。",
+                    description = "Android 12+ 默认可能关闭新装应用的「闹钟和提醒」权限，必须开启才能在 09:00 / 20:00 准点响铃。",
                     isPassed = exactAlarmGranted,
                     actionText = if (exactAlarmGranted) "已授权精准闹钟" else "点击前往开启「闹钟和提醒」",
                     onClick = {
-                        HyperOsSettingsNavigator.openExactAlarmSettings(context)
+                        OemSettingsNavigator.openExactAlarmSettings(context)
                     }
                 )
             }
@@ -190,33 +205,33 @@ fun HealthCheckScreen(
             item(key = "step_3_battery") {
                 HealthStepCard(
                     stepNumber = 3,
-                    title = "忽略电池优化 & 省电策略设为「无限制」",
-                    description = "先点击允许忽略电池优化，再进入小米省电策略将守财喵设为「无限制」，防止息屏后被杀后台。",
+                    title = "忽略电池优化 & 电池后台设为「无限制」",
+                    description = oemProfile.batteryDescription,
                     isPassed = batteryIgnored,
                     actionText = if (batteryIgnored) "已加入电池白名单" else "第1步：点击申请忽略电池优化",
                     onClick = {
-                        HyperOsSettingsNavigator.requestIgnoreBatteryOptimizations(context)
+                        OemSettingsNavigator.requestIgnoreBatteryOptimizations(context)
                     },
-                    secondaryActionText = "第2步：打开小米省电策略（选无限制）",
+                    secondaryActionText = oemProfile.batterySecondaryButtonLabel,
                     onSecondaryClick = {
-                        HyperOsSettingsNavigator.openHyperOsBatterySaverSettings(context)
+                        OemSettingsNavigator.openOemBatterySaverSettings(context)
                     }
                 )
             }
 
-            // 4. 自启动权限（小米专属）
+            // 4. 自启动 / 应用启动管理（按手机厂商自动适配）
             item(key = "step_4_autostart") {
                 HealthStepCard(
                     stepNumber = 4,
-                    title = "小米「自启动」权限",
-                    description = "红米 K80 重启手机或清理后台后，只有开启「后台自启动」才能自动恢复闹钟与通知（若未直接跳入列表，请在应用信息 -> 权限管理/省电与电池中开启自启动）。",
+                    title = oemProfile.autostartTitle,
+                    description = oemProfile.autostartDescription,
                     isPassed = uiState.settings.autostartConfirmed,
-                    actionText = "点击跳转小米自启动设置",
+                    actionText = oemProfile.autostartButtonLabel,
                     onClick = {
-                        HyperOsSettingsNavigator.openHyperOsAutostartSettings(context)
+                        OemSettingsNavigator.openOemAutostartSettings(context)
                     },
                     manualConfirmChecked = uiState.settings.autostartConfirmed,
-                    manualConfirmLabel = "我已在系统中开启「自启动」",
+                    manualConfirmLabel = oemProfile.autostartConfirmLabel,
                     onManualConfirmChange = onSetAutostartConfirmed
                 )
             }
@@ -226,18 +241,18 @@ fun HealthCheckScreen(
                 HealthStepCard(
                     stepNumber = 5,
                     title = "桌面图标数字角标开关",
-                    description = "进入通知设置 -> 开启「桌面图标角标」；并确认在系统「设置 -> 通知与状态栏 -> 桌面图标角标」中选择显示「数字」而非圆点。",
+                    description = oemProfile.badgeGuideDescription,
                     isPassed = uiState.settings.badgeConfirmed,
                     actionText = "打开通知与角标设置",
                     onClick = {
-                        HyperOsSettingsNavigator.openNotificationSettings(context)
+                        OemSettingsNavigator.openNotificationSettings(context)
                     },
                     secondaryActionText = "打开核心提醒渠道（检查悬浮与角标）",
                     onSecondaryClick = {
-                        HyperOsSettingsNavigator.openUrgentChannelSettings(context)
+                        OemSettingsNavigator.openUrgentChannelSettings(context)
                     },
                     manualConfirmChecked = uiState.settings.badgeConfirmed,
-                    manualConfirmLabel = "我已开启「桌面图标角标（数字）」",
+                    manualConfirmLabel = "我已开启「桌面图标角标」",
                     onManualConfirmChange = onSetBadgeConfirmed
                 )
             }
@@ -246,13 +261,13 @@ fun HealthCheckScreen(
             item(key = "step_6_lock") {
                 HealthStepCard(
                     stepNumber = 6,
-                    title = "在最近任务里「下拉/长按锁定」本 App",
-                    description = "操作方法：从红米 K80 底部上滑悬停进入多任务界面 -> 长按或下拉「守财喵」卡片 -> 点击「小锁图标 🔒」出现锁头标志，一键清理时就不会误杀本喵啦！",
+                    title = oemProfile.recentTaskLockTitle,
+                    description = oemProfile.recentTaskLockGuide,
                     isPassed = uiState.settings.recentTaskLockConfirmed,
                     actionText = null,
                     onClick = null,
                     manualConfirmChecked = uiState.settings.recentTaskLockConfirmed,
-                    manualConfirmLabel = "我已在最近任务中给守财喵加上小锁 🔒",
+                    manualConfirmLabel = "我已在最近任务中锁定守财喵 🔒",
                     onManualConfirmChange = onSetRecentTaskLockConfirmed
                 )
             }

@@ -3,7 +3,7 @@
 ## 1. 产品概述
 - **产品名称**：守财喵（订阅管家）
 - **产品定位**：纯粹、离线优先、高可靠性的个人订阅续费防扣款提醒工具
-- **目标设备与系统**：红米 K80（小米 HyperOS，Android 15 / API 35），向下兼容 Android 8.0+（`minSdk 26`，`targetSdk 35`）
+- **目标设备与系统**：全安卓主流品牌手机通用适配（小米/红米 HyperOS、华为 HarmonyOS、荣耀 MagicOS、OPPO/一加/真我 ColorOS、vivo/iQOO OriginOS、三星 One UI、魅族 Flyme 及原生 Android），支持 Android 8.0+（`minSdk 26`，`targetSdk 35`）
 - **界面语言与视觉**：全中文界面，Material 3 设计规范，原生支持浅色/深色模式
 
 ## 2. 技术约束（第一阶段 v0.1.0）

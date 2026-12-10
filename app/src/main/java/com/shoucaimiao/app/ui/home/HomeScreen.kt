@@ -1,8 +1,14 @@
 package com.shoucaimiao.app.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,14 +24,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
@@ -69,12 +77,11 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private val DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-private const val FILTER_ACTIVE = "__ACTIVE__"
-private const val FILTER_ALL = "__ALL__"
-private const val FILTER_INACTIVE = "__INACTIVE__"
-private const val FILTER_CAT_PREFIX = "CAT:"
+private const val STATUS_ACTIVE = "ACTIVE"
+private const val STATUS_ALL = "ALL"
+private const val STATUS_INACTIVE = "INACTIVE"
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     uiState: MainUiState,
@@ -86,41 +93,38 @@ fun HomeScreen(
     onConfirmAutoRenewed: (Long) -> Unit,
     onReactivate: (Subscription) -> Unit
 ) {
-    var selectedFilterKey by rememberSaveable { mutableStateOf(FILTER_ACTIVE) }
+    var selectedStatus by rememberSaveable { mutableStateOf(STATUS_ACTIVE) }
+    var selectedCategory by rememberSaveable { mutableStateOf("") }
+    var categoryDrawerExpanded by rememberSaveable { mutableStateOf(false) }
+
     val rateTable = uiState.settings.exchangeRateTable
     val allCategories = Subscription.resolveFilterCategories(
         uiState.allSubscriptions.map { it.category }
     )
 
-    val filteredList = when {
-        selectedFilterKey == FILTER_ACTIVE -> uiState.allSubscriptions
+    val statusFilteredBase = when (selectedStatus) {
+        STATUS_ACTIVE -> uiState.allSubscriptions
             .filter { it.status == SubscriptionStatus.ACTIVE }
-            .sortedBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
-
-        selectedFilterKey == FILTER_ALL -> uiState.allSubscriptions
-            .sortedWith(
-                compareBy<Subscription> { it.status != SubscriptionStatus.ACTIVE }
-                    .thenBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
-            )
-
-        selectedFilterKey == FILTER_INACTIVE -> uiState.allSubscriptions
+        STATUS_INACTIVE -> uiState.allSubscriptions
             .filter { it.status != SubscriptionStatus.ACTIVE }
-            .sortedByDescending { it.updatedAt }
+        else -> uiState.allSubscriptions
+    }
 
-        selectedFilterKey.startsWith(FILTER_CAT_PREFIX) -> {
-            val targetCat = selectedFilterKey.removePrefix(FILTER_CAT_PREFIX)
-            uiState.allSubscriptions
-                .filter { Subscription.normalizeCategory(it.category) == targetCat }
-                .sortedWith(
+    val filteredList = statusFilteredBase
+        .filter { sub ->
+            selectedCategory.isEmpty() ||
+                Subscription.normalizeCategory(sub.category) == selectedCategory
+        }
+        .let { list ->
+            when (selectedStatus) {
+                STATUS_ACTIVE -> list.sortedBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
+                STATUS_INACTIVE -> list.sortedByDescending { it.updatedAt }
+                else -> list.sortedWith(
                     compareBy<Subscription> { it.status != SubscriptionStatus.ACTIVE }
                         .thenBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
                 )
+            }
         }
-
-        else -> uiState.allSubscriptions
-            .filter { it.status == SubscriptionStatus.ACTIVE }
-            .sortedBy { DueWindowEvaluator.daysUntilDue(it, uiState.today) }
-    }
 
     Scaffold(
         topBar = {
@@ -181,51 +185,173 @@ fun HomeScreen(
                 }
             }
 
-            item(key = "filter_row") {
+            item(key = "filter_drawer_section") {
                 val activeCount = uiState.allSubscriptions.count { it.status == SubscriptionStatus.ACTIVE }
                 val inactiveCount = uiState.allSubscriptions.size - activeCount
-                val categoryCounts = uiState.allSubscriptions.groupingBy {
+                val categoryCounts = statusFilteredBase.groupingBy {
                     Subscription.normalizeCategory(it.category)
                 }.eachCount()
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item(key = "chip_active") {
-                        FilterChip(
-                            selected = selectedFilterKey == FILTER_ACTIVE,
-                            onClick = { selectedFilterKey = FILTER_ACTIVE },
-                            label = { Text("生效中 ($activeCount)") }
-                        )
-                    }
-                    item(key = "chip_all") {
-                        FilterChip(
-                            selected = selectedFilterKey == FILTER_ALL,
-                            onClick = { selectedFilterKey = FILTER_ALL },
-                            label = { Text("全部 (${uiState.allSubscriptions.size})") }
-                        )
-                    }
-                    items(
-                        items = allCategories,
-                        key = { "chip_cat_$it" }
-                    ) { cat ->
-                        val catKey = "$FILTER_CAT_PREFIX$cat"
-                        val cnt = categoryCounts[cat] ?: 0
-                        val labelText = if (cnt > 0) "$cat ($cnt)" else cat
-                        FilterChip(
-                            selected = selectedFilterKey == catKey,
-                            onClick = { selectedFilterKey = catKey },
-                            label = { Text(labelText) }
-                        )
-                    }
-                    if (inactiveCount > 0 || selectedFilterKey == FILTER_INACTIVE) {
-                        item(key = "chip_inactive") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                        ) {
                             FilterChip(
-                                selected = selectedFilterKey == FILTER_INACTIVE,
-                                onClick = { selectedFilterKey = FILTER_INACTIVE },
-                                label = { Text("已取消/暂停 ($inactiveCount)") }
+                                selected = selectedStatus == STATUS_ACTIVE,
+                                onClick = { selectedStatus = STATUS_ACTIVE },
+                                label = { Text("生效中 ($activeCount)") }
                             )
+                            FilterChip(
+                                selected = selectedStatus == STATUS_ALL,
+                                onClick = { selectedStatus = STATUS_ALL },
+                                label = { Text("全部 (${uiState.allSubscriptions.size})") }
+                            )
+                            if (inactiveCount > 0 || selectedStatus == STATUS_INACTIVE) {
+                                FilterChip(
+                                    selected = selectedStatus == STATUS_INACTIVE,
+                                    onClick = { selectedStatus = STATUS_INACTIVE },
+                                    label = { Text("已停用 ($inactiveCount)") }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        FilterChip(
+                            selected = categoryDrawerExpanded || selectedCategory.isNotEmpty(),
+                            onClick = { categoryDrawerExpanded = !categoryDrawerExpanded },
+                            label = {
+                                Text(
+                                    text = if (selectedCategory.isNotEmpty()) {
+                                        selectedCategory
+                                    } else {
+                                        "分类"
+                                    },
+                                    fontWeight = if (selectedCategory.isNotEmpty()) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    }
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = if (categoryDrawerExpanded) {
+                                        Icons.Default.KeyboardArrowUp
+                                    } else {
+                                        Icons.Default.KeyboardArrowDown
+                                    },
+                                    contentDescription = if (categoryDrawerExpanded) "收起分类抽屉" else "展开分类抽屉",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+                    }
+
+                    // 折叠状态下若选了具体分类，展示一个轻量快捷取消筛选条
+                    if (!categoryDrawerExpanded && selectedCategory.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "当前分类筛选：$selectedCategory（共 ${filteredList.size} 项）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            TextButton(
+                                onClick = { selectedCategory = "" },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "清除分类筛选",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text("显示全部分类", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+
+                    // 可折叠分类抽屉卡片面板
+                    AnimatedVisibility(
+                        visible = categoryDrawerExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "按订阅分类筛选（点击即选并自动收起）",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (selectedCategory.isNotEmpty()) {
+                                        TextButton(
+                                            onClick = {
+                                                selectedCategory = ""
+                                                categoryDrawerExpanded = false
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("重置全部")
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedCategory.isEmpty(),
+                                        onClick = {
+                                            selectedCategory = ""
+                                            categoryDrawerExpanded = false
+                                        },
+                                        label = { Text("全部分类 (${statusFilteredBase.size})") }
+                                    )
+                                    for (cat in allCategories) {
+                                        val cnt = categoryCounts[cat] ?: 0
+                                        val labelText = if (cnt > 0) "$cat ($cnt)" else cat
+                                        val isCatSelected = selectedCategory == cat
+                                        FilterChip(
+                                            selected = isCatSelected,
+                                            onClick = {
+                                                selectedCategory = if (isCatSelected) "" else cat
+                                                categoryDrawerExpanded = false
+                                            },
+                                            label = { Text(labelText) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -234,7 +360,9 @@ fun HomeScreen(
             if (filteredList.isEmpty()) {
                 item(key = "empty_state") {
                     EmptyHomeState(
-                        filterKey = selectedFilterKey,
+                        statusFilter = selectedStatus,
+                        selectedCategory = selectedCategory.takeIf { it.isNotEmpty() },
+                        onClearCategory = { selectedCategory = "" },
                         onAddClick = onAddClick
                     )
                 }
@@ -589,12 +717,11 @@ private fun TagPill(
 
 @Composable
 private fun EmptyHomeState(
-    filterKey: String,
+    statusFilter: String,
+    selectedCategory: String?,
+    onClearCategory: () -> Unit,
     onAddClick: () -> Unit
 ) {
-    val selectedCategory = filterKey.takeIf { it.startsWith(FILTER_CAT_PREFIX) }
-        ?.removePrefix(FILTER_CAT_PREFIX)
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -610,8 +737,8 @@ private fun EmptyHomeState(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = when {
-                    filterKey == FILTER_INACTIVE -> "还没有已取消或暂停的订阅喵～"
                     selectedCategory != null -> "「$selectedCategory」分类下还没有订阅喵～"
+                    statusFilter == STATUS_INACTIVE -> "还没有已取消或暂停的订阅喵～"
                     else -> "还没有记录任何订阅喵～"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -623,12 +750,20 @@ private fun EmptyHomeState(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (filterKey != FILTER_INACTIVE) {
-                Spacer(modifier = Modifier.height(16.dp))
-                AssistChip(
-                    onClick = onAddClick,
-                    label = { Text("+ 记一笔订阅") }
-                )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (selectedCategory != null) {
+                    AssistChip(
+                        onClick = onClearCategory,
+                        label = { Text("显示全部分类") }
+                    )
+                }
+                if (statusFilter != STATUS_INACTIVE) {
+                    AssistChip(
+                        onClick = onAddClick,
+                        label = { Text("+ 记一笔订阅") }
+                    )
+                }
             }
         }
     }
