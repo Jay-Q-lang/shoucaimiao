@@ -23,11 +23,11 @@
 ## 📦 本地编译 APK 指南
 
 ### 1. 环境要求
-- **JDK 17**（注意：若系统默认 `java` 为 JDK 22+，请在编译前将 `JAVA_HOME` 指向本机 JDK 17，例如 `C:\Users\Jay\.jdks\ms-17.0.15`）
+- **JDK 17**（注意：若系统默认 `java` 为 JDK 22+，请在编译前将 `JAVA_HOME` 指向本机 JDK 17，例如 `C:\Program Files\Java\jdk-17` 或 `~/jdks/jdk-17`）
 - **Android SDK**（包含 `build-tools;35.0.0` 及 `platforms;android-36` 或 `android-35`）
 - 确认项目根目录存在 `local.properties`（已被 `.gitignore` 忽略，不会提交至 Git）：
   ```properties
-  sdk.dir=D\:\\Android\\Sdk
+  sdk.dir=<你的Android SDK路径，例如 D\:\\Android\\Sdk>
   ```
 
 ### 2. 运行单元测试
@@ -37,7 +37,7 @@
   ```
 - **Windows (PowerShell)**：
   ```powershell
-  $env:JAVA_HOME = "C:\Users\Jay\.jdks\ms-17.0.15"
+  $env:JAVA_HOME = "<你的JDK17路径>"
   .\gradlew.bat testDebugUnitTest
   ```
 
@@ -48,7 +48,7 @@
   ```
 - **Windows (PowerShell)**：
   ```powershell
-  $env:JAVA_HOME = "C:\Users\Jay\.jdks\ms-17.0.15"
+  $env:JAVA_HOME = "<你的JDK17路径>"
   .\gradlew.bat assembleDebug
   ```
 
@@ -58,12 +58,12 @@
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 5. 通过 ADB 安装到红米 K80（可选）
-红米 K80 开启「开发者选项 → USB 调试」与「USB 安装」并连接电脑后：
+### 5. 通过 ADB 安装到手机（可选）
+手机开启「开发者选项 → USB 调试」与「USB 安装」并连接电脑后：
 ```powershell
-D:\Android\Sdk\platform-tools\adb.exe install -r app\build\outputs\apk\debug\app-debug.apk
+adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
-也可直接将 `app-debug.apk` 通过微信文件传输助手 / 小米互传发送到红米 K80 点击安装。
+也可直接将 `app-debug.apk` 通过文件传输发送到手机点击安装；公开正式版本将陆续发布至本仓库的 **GitHub Releases**。
 
 ## 🌿 Git 分支与开发规范
 - 主分支为 `main`，第一阶段稳定基线标签为 `v0.1.0`。
@@ -74,7 +74,8 @@ D:\Android\Sdk\platform-tools\adb.exe install -r app\build\outputs\apk\debug\app
   开发测试通过后合并回 `main`。
 - 提交信息遵循 `feat:` / `fix:` / `docs:` / `refactor:` 规范，严禁提交 `local.properties`、`*.keystore` 或任何包含 API Key 的文件。
 
-## 📚 项目文档
+## 📚 项目文档与开源协议
 - [产品需求文档 (docs/PRD.md)](docs/PRD.md)
 - [版本变更日志 (docs/CHANGELOG.md)](docs/CHANGELOG.md)
 - [后续演进路线图 (docs/ROADMAP.md)](docs/ROADMAP.md)
+- [开源协议 (LICENSE)](LICENSE) — MIT License
