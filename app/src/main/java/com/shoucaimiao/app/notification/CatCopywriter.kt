@@ -1,6 +1,8 @@
 package com.shoucaimiao.app.notification
 
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.model.CurrencyCatalog
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import java.time.LocalDate
 
@@ -15,15 +17,24 @@ data class CatNotificationCopy(
  */
 object CatCopywriter {
 
-    fun buildCopy(subscription: Subscription, today: LocalDate): CatNotificationCopy {
+    fun buildCopy(
+        subscription: Subscription,
+        today: LocalDate,
+        rateTable: ExchangeRateTable = ExchangeRateTable()
+    ): CatNotificationCopy {
         val days = DueWindowEvaluator.daysUntilDue(subscription, today)
+        val isCny = rateTable.isCny(subscription.currency)
         val priceText = subscription.formattedPrice
+        val originalDisplay = CurrencyCatalog.formatOriginalPrice(subscription.priceCents, subscription.currency)
+        val approxCny = rateTable.formatApproxCny(subscription.priceCents, subscription.currency)
+        val titlePriceBadge = if (isCny) "¥$priceText" else "$originalDisplay ${approxCny.orEmpty()}".trim()
+        val bodyPricePhrase = if (isCny) "${priceText}块" else "$originalDisplay（${approxCny.orEmpty()}）"
         val dayWord = formatDayOffset(days)
 
         val title = when {
             subscription.isTrial -> "🐱 试用提醒 · ${subscription.name}"
-            subscription.autoRenew -> "🐱 自动扣款预警 · ${subscription.name}（¥$priceText）"
-            else -> "🐱 到期提醒 · ${subscription.name}（¥$priceText）"
+            subscription.autoRenew -> "🐱 自动扣款预警 · ${subscription.name}（$titlePriceBadge）"
+            else -> "🐱 到期提醒 · ${subscription.name}（$titlePriceBadge）"
         }
 
         val body = when {
@@ -37,8 +48,8 @@ object CatCopywriter {
 
             subscription.autoRenew -> {
                 when {
-                    days < 0L -> "主人，已过扣款日${-days}天啦喵（${priceText}块），快核对一下账单～"
-                    else -> "主人，${dayWord}要扣${priceText}块啦喵！不想要就赶紧取消～"
+                    days < 0L -> "主人，已过扣款日${-days}天啦喵（$bodyPricePhrase），快核对一下账单～"
+                    else -> "主人，${dayWord}要扣${bodyPricePhrase}啦喵！不想要就赶紧取消～"
                 }
             }
 

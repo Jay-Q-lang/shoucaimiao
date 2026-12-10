@@ -12,7 +12,7 @@ import java.time.LocalDate
 
 @Serializable
 data class BackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val appName: String = "守财喵",
     val exportedAt: String,
     val subscriptions: List<BackupSubscriptionDto>
@@ -27,6 +27,7 @@ data class BackupSubscriptionDto(
     val currency: String = "CNY",
     val cycleType: CycleType = CycleType.MONTHLY,
     val customCycleDays: Int? = null,
+    val startDate: String? = null,
     val nextDueDate: String,
     val anchorDay: Int,
     val autoRenew: Boolean = true,
@@ -55,7 +56,7 @@ object BackupManager {
         exportedAt: Instant = Instant.now()
     ): String {
         val payload = BackupPayload(
-            schemaVersion = 1,
+            schemaVersion = 2,
             appName = "守财喵",
             exportedAt = exportedAt.toString(),
             subscriptions = subscriptions.map { it.toBackupDto() }
@@ -78,6 +79,7 @@ object BackupManager {
         currency = currency,
         cycleType = cycleType,
         customCycleDays = customCycleDays,
+        startDate = startDate?.toString(),
         nextDueDate = nextDueDate.toString(),
         anchorDay = anchorDay,
         autoRenew = autoRenew,
@@ -94,6 +96,7 @@ object BackupManager {
     )
 
     private fun BackupSubscriptionDto.toDomain(): Subscription {
+        val parsedStartDate = startDate?.takeIf { it.isNotBlank() }?.let(LocalDate::parse)
         val parsedNextDue = LocalDate.parse(nextDueDate)
         val parsedTrialEnd = trialEndDate?.takeIf { it.isNotBlank() }?.let(LocalDate::parse)
         val safeName = name.trim().ifEmpty {
@@ -102,15 +105,16 @@ object BackupManager {
         return Subscription(
             id = 0L,
             name = safeName,
-            category = category.trim().ifEmpty { "其他" },
+            category = Subscription.normalizeCategory(category),
             priceCents = priceCents.coerceAtLeast(0L),
-            currency = currency.ifBlank { "CNY" },
+            currency = currency.ifBlank { "CNY" }.uppercase(),
             cycleType = cycleType,
             customCycleDays = if (cycleType == CycleType.CUSTOM_DAYS) {
                 (customCycleDays ?: 30).coerceAtLeast(1)
             } else {
                 null
             },
+            startDate = parsedStartDate,
             nextDueDate = parsedNextDue,
             anchorDay = anchorDay.coerceIn(1, 31),
             autoRenew = autoRenew,

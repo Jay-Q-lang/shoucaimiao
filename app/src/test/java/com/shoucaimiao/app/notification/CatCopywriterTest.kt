@@ -1,9 +1,11 @@
 package com.shoucaimiao.app.notification
 
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.math.BigDecimal
 import java.time.LocalDate
 
 class CatCopywriterTest {
@@ -64,5 +66,29 @@ class CatCopywriterTest {
         val copy = CatCopywriter.buildCopy(sub, today)
         assertTrue(copy.body.contains("试用快结束啦喵"))
         assertTrue(copy.body.contains("取消"))
+    }
+
+    @Test
+    fun `foreign currency auto-renew subscription displays original currency and converted CNY hint`() {
+        val rateTable = ExchangeRateTable(
+            cnyPerUnit = mapOf("HKD" to BigDecimal("0.92"))
+        )
+        val sub = Subscription(
+            id = 4L,
+            name = "Club Sim",
+            category = "手机号/通信",
+            priceCents = 1500L,
+            currency = "HKD",
+            cycleType = CycleType.YEARLY,
+            nextDueDate = today.plusDays(2),
+            autoRenew = true,
+            isTrial = false
+        )
+
+        val copy = CatCopywriter.buildCopy(sub, today, rateTable)
+        assertTrue(copy.title.contains("HK$15"))
+        assertTrue(copy.title.contains("≈ ¥13.80"))
+        assertTrue(copy.body.contains("HK$15"))
+        assertTrue(copy.body.contains("≈ ¥13.80"))
     }
 }

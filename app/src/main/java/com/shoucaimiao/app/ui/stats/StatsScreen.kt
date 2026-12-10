@@ -1,6 +1,7 @@
 package com.shoucaimiao.app.ui.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.shoucaimiao.app.R
 import com.shoucaimiao.app.domain.logic.CategoryShare
 import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.theme.ChartColors
@@ -45,11 +48,19 @@ fun StatsScreen(uiState: MainUiState) {
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "📊 支出统计",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_anime_nav_stats),
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "支出统计",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             )
         }
@@ -85,7 +96,7 @@ fun StatsScreen(uiState: MainUiState) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "当前共 ${stats.activeCount} 项生效中订阅",
+                            text = "当前共 ${stats.activeCount} 项生效中订阅 · 外币订阅已按汇率折算为人民币",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                         )
@@ -177,14 +188,22 @@ private fun CategoryBreakdownCard(shares: List<CategoryShare>) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 32.dp),
+                        .padding(vertical = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "暂无生效中的订阅数据喵～",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_cat_empty_ledger),
+                            contentDescription = null,
+                            modifier = Modifier.size(116.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "暂无生效中的订阅数据喵～",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             } else {
                 // 环形图

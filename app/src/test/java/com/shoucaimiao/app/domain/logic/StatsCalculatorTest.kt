@@ -1,6 +1,7 @@
 package com.shoucaimiao.app.domain.logic
 
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
 import org.junit.Assert.assertEquals
@@ -88,5 +89,56 @@ class StatsCalculatorTest {
         // Occurrences in [2026-06-01, 2026-07-01]: 6/5, 6/15, 6/25 -> 3 * 10 = 30.00
         val stats = StatsCalculator.calculate(listOf(weekly), today = today)
         assertEquals(BigDecimal("30.00"), stats.next30DaysYuan)
+    }
+
+    @Test
+    fun `converts multi-currency subscriptions into CNY for monthly, yearly, next30Days and category shares`() {
+        val today = LocalDate.of(2026, 12, 10)
+        val rateTable = ExchangeRateTable(
+            cnyPerUnit = mapOf(
+                "CNY" to BigDecimal.ONE,
+                "HKD" to BigDecimal("0.92"),
+                "USD" to BigDecimal("7.20")
+            )
+        )
+        val subs = listOf(
+            // B站 ¥25/月，12月15日扣款 -> 月 25.00，年 300.00，30天 25.00
+            Subscription(
+                id = 1L,
+                name = "哔哩哔哩",
+                category = "影视娱乐",
+                priceCents = 2500L,
+                currency = "CNY",
+                cycleType = CycleType.MONTHLY,
+                nextDueDate = LocalDate.of(2026, 12, 15)
+            ),
+            // Club Sim HK$15/年 (15 * 0.92 = ¥13.80/年 -> ¥1.15/月)，12月20日扣款 -> 30天 13.80
+            Subscription(
+                id = 2L,
+                name = "Club Sim",
+                category = "手机号/通信",
+                priceCents = 1500L,
+                currency = "HKD",
+                cycleType = CycleType.YEARLY,
+                nextDueDate = LocalDate.of(2026, 12, 20)
+            ),
+            // ChatGPT Plus $20/月 (20 * 7.20 = ¥144.00/月 -> ¥1728.00/年)，12月28日扣款 -> 30天 144.00
+            Subscription(
+                id = 3L,
+                name = "ChatGPT Plus",
+                category = "AI服务",
+                priceCents = 2000L,
+                currency = "USD",
+                cycleType = CycleType.MONTHLY,
+                nextDueDate = LocalDate.of(2026, 12, 28)
+            )
+        )
+
+        val stats = StatsCalculator.calculate(subs, today = today, rateTable = rateTable)
+        assertEquals(BigDecimal("170.15"), stats.monthlyAverageYuan)
+        assertEquals(BigDecimal("2041.80"), stats.yearlyTotalYuan)
+        assertEquals(BigDecimal("182.80"), stats.next30DaysYuan)
+        assertEquals("AI服务", stats.categoryShares[0].category)
+        assertEquals(BigDecimal("144.00"), stats.categoryShares[0].monthlyYuan)
     }
 }

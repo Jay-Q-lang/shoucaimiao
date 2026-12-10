@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -53,10 +56,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.shoucaimiao.app.domain.logic.BillingDateCalculator
+import com.shoucaimiao.app.domain.model.CurrencyCatalog
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionSource
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -68,18 +75,29 @@ private val DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 @Composable
 fun SubscriptionEditorScreen(
     existing: Subscription?,
+    today: LocalDate = LocalDate.now(),
+    rateTable: ExchangeRateTable = ExchangeRateTable(),
+    isRefreshingRates: Boolean = false,
+    onRefreshRates: () -> Unit = {},
     onBack: () -> Unit,
     onSave: (Subscription) -> Unit,
     onDelete: (Subscription) -> Unit,
     onMarkRenewed: (Long) -> Unit,
     onMarkCancelled: (Long) -> Unit
 ) {
-    val initialDate = existing?.nextDueDate ?: LocalDate.now().plusMonths(1)
-    val initialTrialDate = existing?.trialEndDate ?: LocalDate.now().plusDays(7)
+    val initialDate = existing?.nextDueDate ?: today.plusMonths(1)
+    val initialTrialDate = existing?.trialEndDate ?: today.plusDays(7)
+    val initialStartDate = existing?.startDate ?: today
 
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
     var category by rememberSaveable {
-        mutableStateOf(existing?.category ?: Subscription.DEFAULT_CATEGORIES.first())
+        mutableStateOf(
+            existing?.category?.let(Subscription::normalizeCategory)
+                ?: Subscription.DEFAULT_CATEGORIES.first()
+        )
+    }
+    var currency by rememberSaveable {
+        mutableStateOf(CurrencyCatalog.normalizeCode(existing?.currency ?: "CNY"))
     }
     var priceText by rememberSaveable {
         mutableStateOf(existing?.formattedPrice ?: "")
@@ -89,6 +107,12 @@ fun SubscriptionEditorScreen(
     }
     var customDaysText by rememberSaveable {
         mutableStateOf((existing?.customCycleDays ?: 30).toString())
+    }
+    var hasStartDate by rememberSaveable {
+        mutableStateOf(existing?.startDate != null)
+    }
+    var startDateEpochDay by rememberSaveable {
+        mutableLongStateOf(initialStartDate.toEpochDay())
     }
     var nextDueDateEpochDay by rememberSaveable {
         mutableLongStateOf(initialDate.toEpochDay())
@@ -109,12 +133,36 @@ fun SubscriptionEditorScreen(
     }
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showStartDatePicker by remember { mutableStateOf(false) }
     var showDueDatePicker by remember { mutableStateOf(false) }
     var showTrialDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
+    val startDate = LocalDate.ofEpochDay(startDateEpochDay)
     val nextDueDate = LocalDate.ofEpochDay(nextDueDateEpochDay)
     val trialEndDate = LocalDate.ofEpochDay(trialEndDateEpochDay)
+    val selectedCurrencyOption = CurrencyCatalog.optionFor(currency)
+    val liveParsedCents = Subscription.yuanToCents(priceText)
+
+    fun applyStartDateAutoCalc(
+        targetStartDate: LocalDate,
+        targetCycle: CycleType,
+        targetCustomDaysStr: String
+    ) {
+        val customDays = if (targetCycle == CycleType.CUSTOM_DAYS) {
+            (targetCustomDaysStr.trim().toIntOrNull() ?: 30).coerceAtLeast(1)
+        } else {
+            null
+        }
+        val calc = BillingDateCalculator.calculateFromStartDate(
+            startDate = targetStartDate,
+            cycleType = targetCycle,
+            customCycleDays = customDays,
+            referenceToday = today
+        )
+        nextDueDateEpochDay = calc.nextDueDate.toEpochDay()
+        anchorDay = calc.anchorDay
+    }
 
     fun validateAndSave() {
         val trimmedName = name.trim()
@@ -124,7 +172,7 @@ fun SubscriptionEditorScreen(
         }
         val cents = Subscription.yuanToCents(priceText)
         if (cents == null) {
-            errorMessage = "请输入有效的金额（元，如 25 或 19.9）喵～"
+            errorMessage = "请输入有效的金额（如 15 或 19.9）喵～"
             return
         }
         val customDays = if (cycleType == CycleType.CUSTOM_DAYS) {
@@ -138,17 +186,18 @@ fun SubscriptionEditorScreen(
             null
         }
 
-        val effectiveNextDue = if (isTrial && existing == null) trialEndDate else nextDueDate
+        val effectiveNextDue = if (isTrial && existing == null && !hasStartDate) trialEndDate else nextDueDate
         val safeAnchor = anchorDay.coerceIn(1, 31)
 
         val result = Subscription(
             id = existing?.id ?: 0L,
             name = trimmedName,
-            category = category.trim().ifBlank { "其他" },
+            category = Subscription.normalizeCategory(category),
             priceCents = cents,
-            currency = existing?.currency ?: "CNY",
+            currency = CurrencyCatalog.normalizeCode(currency),
             cycleType = cycleType,
             customCycleDays = customDays,
+            startDate = if (hasStartDate) startDate else null,
             nextDueDate = effectiveNextDue,
             anchorDay = safeAnchor,
             autoRenew = autoRenew,
@@ -298,19 +347,90 @@ fun SubscriptionEditorScreen(
                 )
             }
 
-            OutlinedTextField(
-                value = priceText,
-                onValueChange = {
-                    priceText = it
-                    errorMessage = null
-                },
-                label = { Text("金额（人民币元） *") },
-                placeholder = { Text("例如：25 或 19.90") },
-                prefix = { Text("¥ ") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column {
+                Text(
+                    text = "支付币种（外币自动按汇率折算人民币统计）",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
+                ) {
+                    items(
+                        items = CurrencyCatalog.SUPPORTED_CURRENCIES,
+                        key = { it.code }
+                    ) { opt ->
+                        FilterChip(
+                            selected = currency == opt.code,
+                            onClick = { currency = opt.code },
+                            label = { Text("${opt.code} ${opt.chineseName}") }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                val liveApproxCny = if (!rateTable.isCny(currency) && liveParsedCents != null) {
+                    rateTable.formatApproxCny(liveParsedCents, currency)
+                } else {
+                    null
+                }
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = {
+                        priceText = it
+                        errorMessage = null
+                    },
+                    label = {
+                        Text("金额（${selectedCurrencyOption.chineseName} ${selectedCurrencyOption.code}） *")
+                    },
+                    placeholder = { Text("例如：15 或 19.90") },
+                    prefix = { Text("${selectedCurrencyOption.symbol} ") },
+                    suffix = if (liveApproxCny != null) {
+                        {
+                            Text(
+                                text = liveApproxCny,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!rateTable.isCny(currency)) {
+                    val unitRate = rateTable.rateToCny(currency)
+                        .setScale(4, RoundingMode.HALF_UP)
+                        .stripTrailingZeros()
+                        .toPlainString()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "当前汇率：1 $currency ≈ ¥$unitRate（${rateTable.source}）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        )
+                        TextButton(
+                            onClick = onRefreshRates,
+                            enabled = !isRefreshingRates,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = if (isRefreshingRates) "刷新中..." else "刷新汇率",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
 
             Column {
                 Text(
@@ -323,7 +443,12 @@ fun SubscriptionEditorScreen(
                     for (type in CycleType.entries) {
                         FilterChip(
                             selected = cycleType == type,
-                            onClick = { cycleType = type },
+                            onClick = {
+                                cycleType = type
+                                if (hasStartDate) {
+                                    applyStartDateAutoCalc(startDate, type, customDaysText)
+                                }
+                            },
                             label = { Text(type.label) }
                         )
                     }
@@ -332,7 +457,12 @@ fun SubscriptionEditorScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     OutlinedTextField(
                         value = customDaysText,
-                        onValueChange = { customDaysText = it },
+                        onValueChange = {
+                            customDaysText = it
+                            if (hasStartDate && (it.trim().toIntOrNull() ?: 0) >= 1) {
+                                applyStartDateAutoCalc(startDate, cycleType, it)
+                            }
+                        },
                         label = { Text("自定义间隔天数 *") },
                         suffix = { Text("天") },
                         singleLine = true,
@@ -382,6 +512,74 @@ fun SubscriptionEditorScreen(
                 Switch(checked = isTrial, onCheckedChange = { isTrial = it })
             }
 
+            // 首次订阅日期（选填，选定后根据周期自动换算下次扣款日与防漂移锚定日）
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "首次订阅日期（自动换算下次续费日）",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "照着付款账单填入首次开通日，自动按月/季/年推算下次续费时间，免去心算喵～",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (hasStartDate) {
+                            TextButton(onClick = { hasStartDate = false }) {
+                                Text("清除")
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { showStartDatePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.DateRange, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (hasStartDate) {
+                                "首次订阅日：${startDate.format(DATE_FMT)}（点击重选自动重算）"
+                            } else {
+                                "点击选择首次订阅日期（自动推算到期日）"
+                            }
+                        )
+                    }
+                    if (hasStartDate && !isTrial) {
+                        val previewCustomDays = if (cycleType == CycleType.CUSTOM_DAYS) {
+                            (customDaysText.trim().toIntOrNull() ?: 30).coerceAtLeast(1)
+                        } else {
+                            null
+                        }
+                        val previewCalc = BillingDateCalculator.calculateFromStartDate(
+                            startDate = startDate,
+                            cycleType = cycleType,
+                            customCycleDays = previewCustomDays,
+                            referenceToday = today
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "✨ 已按 ${cycleType.label} 自动推算至第 ${previewCalc.cycleCount} 期续费日：${nextDueDate.format(DATE_FMT)}（下方仍可手动微调）",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             if (isTrial) {
                 OutlinedButton(
                     onClick = { showTrialDatePicker = true },
@@ -398,7 +596,7 @@ fun SubscriptionEditorScreen(
                 ) {
                     Icon(Icons.Default.DateRange, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("下次扣款日/到期日：${nextDueDate.format(DATE_FMT)}（点击修改）")
+                    Text("下次扣款日/到期日：${nextDueDate.format(DATE_FMT)}（点击手动微调）")
                 }
             }
 
@@ -493,6 +691,38 @@ fun SubscriptionEditorScreen(
             }
 
             Spacer(modifier = Modifier.height(28.dp))
+        }
+    }
+
+    if (showStartDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = startDate
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showStartDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val picked = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            hasStartDate = true
+                            startDateEpochDay = picked.toEpochDay()
+                            applyStartDateAutoCalc(picked, cycleType, customDaysText)
+                        }
+                        showStartDatePicker = false
+                    }
+                ) { Text("确定并换算") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartDatePicker = false }) { Text("取消") }
+            }
+        ) {
+            DatePicker(state = pickerState)
         }
     }
 

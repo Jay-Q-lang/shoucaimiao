@@ -56,7 +56,8 @@ class ReminderCoordinator(
             today = today,
             now = nowInstant,
             showDailySummary = settings.dailySummaryEnabled,
-            forceAlert = forceAlert
+            forceAlert = forceAlert,
+            rateTable = settings.exchangeRateTable
         )
 
         // 4. 安排下一个最近的精准闹钟唤醒点

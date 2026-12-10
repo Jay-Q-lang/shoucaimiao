@@ -3,6 +3,7 @@ package com.shoucaimiao.app.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -45,10 +48,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.BuildConfig
+import com.shoucaimiao.app.R
 import com.shoucaimiao.app.data.backup.BackupManager
 import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.domain.model.Subscription
@@ -56,8 +62,13 @@ import com.shoucaimiao.app.ui.MainUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.math.RoundingMode
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private val RATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -67,6 +78,7 @@ fun SettingsScreen(
     onUpdateReminderTime: (Int, Int) -> Unit,
     onSetDailySummaryEnabled: (Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
+    onRefreshExchangeRates: () -> Unit,
     onImportSubscriptions: (List<Subscription>, Boolean) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -130,11 +142,19 @@ fun SettingsScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "⚙️ 设置",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_anime_nav_settings),
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "设置",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             )
         }
@@ -251,7 +271,80 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. 外观深色模式
+            // 3. 多币种与实时汇率卡片
+            item(key = "exchange_rate_section") {
+                val rateTable = uiState.settings.exchangeRateTable
+                val updatedMs = uiState.settings.exchangeRatesUpdatedAtMs
+                val updatedLabel = if (updatedMs > 0L) {
+                    val timeStr = Instant.ofEpochMilli(updatedMs)
+                        .atZone(ZoneId.systemDefault())
+                        .format(RATE_TIME_FMT)
+                    "${rateTable.source} · 更新于 $timeStr"
+                } else {
+                    "${rateTable.source} · 联网后可刷新最新汇率"
+                }
+                val previewCodes = listOf("HKD", "USD", "JPY", "EUR", "GBP", "TWD")
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "多币种与实时汇率",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = updatedLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            FilledTonalButton(
+                                onClick = onRefreshExchangeRates,
+                                enabled = !uiState.isRefreshingRates
+                            ) {
+                                Text(if (uiState.isRefreshingRates) "刷新中..." else "刷新汇率")
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (code in previewCodes) {
+                                val r = rateTable.rateToCny(code)
+                                    .setScale(4, RoundingMode.HALF_UP)
+                                    .stripTrailingZeros()
+                                    .toPlainString()
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    ),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = "1 $code ≈ ¥$r",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. 外观深色模式
             item(key = "theme_section") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -323,7 +416,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. 第二阶段预留位与版本信息
+            // 6. 第二阶段预留位与版本信息
             item(key = "phase2_and_about") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -332,18 +425,31 @@ fun SettingsScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                     )
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "🤖 智能录入（v0.2 第二阶段预告）",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_cat_avatar),
+                            contentDescription = "守财喵",
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "已预留 AI 来源字段与模型配置槽位；当前 v${BuildConfig.VERSION_NAME} 为第一阶段纯粹离线版（未申请任何联网权限），零隐私泄露风险喵～",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "守财喵 v${BuildConfig.VERSION_NAME} · 智能管家预告（v0.2）",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "所有订阅数据 100% 本地存储（仅拉取公开汇率）。下一阶段 v0.2 将支持自定义 AI API、截图录入，以及 Club Sim 保号等订阅规则的关键节点联网巡检喵～",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))

@@ -1,6 +1,7 @@
 package com.shoucaimiao.app.ui.urgent
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,9 +35,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.shoucaimiao.app.R
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.model.CurrencyCatalog
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.home.formatDaysCountdown
@@ -58,16 +64,25 @@ fun UrgentReportScreen(
     onSnooze: (Long) -> Unit
 ) {
     val pendingList = uiState.pendingSubscriptions
+    val rateTable = uiState.settings.exchangeRateTable
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "🚨 紧急报告",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_anime_nav_urgent),
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "紧急报告",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             )
         },
@@ -109,6 +124,7 @@ fun UrgentReportScreen(
                     UrgentSubscriptionCard(
                         subscription = sub,
                         today = uiState.today,
+                        rateTable = rateTable,
                         onClick = { onEditSubscription(sub.id) },
                         onMarkRenewed = { onMarkRenewed(sub.id) },
                         onMarkCancelled = { onMarkCancelled(sub.id) },
@@ -125,6 +141,7 @@ fun UrgentReportScreen(
 private fun UrgentSubscriptionCard(
     subscription: Subscription,
     today: LocalDate,
+    rateTable: ExchangeRateTable,
     onClick: () -> Unit,
     onMarkRenewed: () -> Unit,
     onMarkCancelled: () -> Unit,
@@ -213,12 +230,27 @@ private fun UrgentSubscriptionCard(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(horizontalAlignment = Alignment.End) {
+                    val originalPrice = CurrencyCatalog.formatOriginalPrice(
+                        priceCents = subscription.priceCents,
+                        currencyCode = subscription.currency
+                    )
+                    val approxCny = rateTable.formatApproxCny(
+                        priceCents = subscription.priceCents,
+                        currencyCode = subscription.currency
+                    )
                     Text(
-                        text = "¥${subscription.formattedPrice}",
+                        text = originalPrice,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isCritical) alerts.urgentText else alerts.warningText
                     )
+                    if (approxCny != null) {
+                        Text(
+                            text = approxCny,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f)
+                        )
+                    }
                     Text(
                         text = formatDaysCountdown(days, subscription.autoRenew),
                         style = MaterialTheme.typography.labelMedium,
@@ -353,11 +385,12 @@ private fun SafeCatEmptyState(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "😺",
-                style = MaterialTheme.typography.displayLarge
+            Image(
+                painter = painterResource(id = R.drawable.img_cat_safe_guard),
+                contentDescription = "今天很安全喵",
+                modifier = Modifier.size(176.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = "今天很安全喵～",
                 style = MaterialTheme.typography.headlineSmall,

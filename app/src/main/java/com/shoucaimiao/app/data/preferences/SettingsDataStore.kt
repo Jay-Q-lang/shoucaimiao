@@ -6,8 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.shoucaimiao.app.data.remote.ExchangeRateJsonParser
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -28,7 +31,9 @@ data class AppSettings(
     val autostartConfirmed: Boolean = false,
     val badgeConfirmed: Boolean = false,
     val recentTaskLockConfirmed: Boolean = false,
-    // 第二阶段 AI 多模态录入配置预留位（第一阶段完全离线不使用，绝不硬编码任何密钥）
+    val exchangeRateTable: ExchangeRateTable = ExchangeRateTable(),
+    val exchangeRatesUpdatedAtMs: Long = 0L,
+    // 第二阶段 AI 多模态录入配置预留位（绝不硬编码任何密钥）
     val aiApiBaseUrl: String = "",
     val aiModelName: String = ""
 ) {
@@ -46,6 +51,9 @@ class SettingsDataStore(private val context: Context) {
         val AUTOSTART_CONFIRMED = booleanPreferencesKey("autostart_confirmed")
         val BADGE_CONFIRMED = booleanPreferencesKey("badge_confirmed")
         val RECENT_TASK_LOCK_CONFIRMED = booleanPreferencesKey("recent_task_lock_confirmed")
+        val EXCHANGE_RATES_JSON = stringPreferencesKey("exchange_rates_json")
+        val EXCHANGE_RATES_UPDATED_MS = longPreferencesKey("exchange_rates_updated_ms")
+        val EXCHANGE_RATES_SOURCE = stringPreferencesKey("exchange_rates_source")
         // Phase 2 reserved keys
         val AI_API_BASE_URL = stringPreferencesKey("ai_api_base_url")
         val AI_MODEL_NAME = stringPreferencesKey("ai_model_name")
@@ -54,6 +62,15 @@ class SettingsDataStore(private val context: Context) {
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
         val theme = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
+        val ratesJson = prefs[Keys.EXCHANGE_RATES_JSON] ?: ""
+        val ratesUpdatedMs = prefs[Keys.EXCHANGE_RATES_UPDATED_MS] ?: 0L
+        val ratesSource = prefs[Keys.EXCHANGE_RATES_SOURCE]
+            ?: if (ratesUpdatedMs > 0L) "缓存实时汇率" else "内置参考汇率"
+        val rateTable = ExchangeRateTable(
+            cnyPerUnit = ExchangeRateJsonParser.decodeCacheMap(ratesJson),
+            updatedAtEpochMs = ratesUpdatedMs,
+            source = ratesSource
+        )
         AppSettings(
             reminderHour = (prefs[Keys.REMINDER_HOUR] ?: 9).coerceIn(0, 23),
             reminderMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
@@ -62,6 +79,8 @@ class SettingsDataStore(private val context: Context) {
             autostartConfirmed = prefs[Keys.AUTOSTART_CONFIRMED] ?: false,
             badgeConfirmed = prefs[Keys.BADGE_CONFIRMED] ?: false,
             recentTaskLockConfirmed = prefs[Keys.RECENT_TASK_LOCK_CONFIRMED] ?: false,
+            exchangeRateTable = rateTable,
+            exchangeRatesUpdatedAtMs = ratesUpdatedMs,
             aiApiBaseUrl = prefs[Keys.AI_API_BASE_URL] ?: "",
             aiModelName = prefs[Keys.AI_MODEL_NAME] ?: ""
         )
@@ -110,6 +129,14 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.AI_API_BASE_URL] = baseUrl.trim()
             prefs[Keys.AI_MODEL_NAME] = modelName.trim()
+        }
+    }
+
+    suspend fun saveExchangeRates(ratesJson: String, updatedAtMs: Long, source: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.EXCHANGE_RATES_JSON] = ratesJson
+            prefs[Keys.EXCHANGE_RATES_UPDATED_MS] = updatedAtMs
+            prefs[Keys.EXCHANGE_RATES_SOURCE] = source
         }
     }
 }

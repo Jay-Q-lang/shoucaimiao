@@ -31,6 +31,7 @@ enum class HomeFilter(val label: String) {
 
 data class MainUiState(
     val isLoading: Boolean = true,
+    val isRefreshingRates: Boolean = false,
     val today: LocalDate = LocalDate.now(),
     val allSubscriptions: List<Subscription> = emptyList(),
     val pendingSubscriptions: List<Subscription> = emptyList(),
@@ -45,6 +46,7 @@ class MainViewModel(
 ) : ViewModel() {
 
     private val todayFlow = MutableStateFlow(LocalDate.now())
+    private val refreshingRatesFlow = MutableStateFlow(false)
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -52,31 +54,36 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = combine(
         container.repository.observeAll(),
         container.settingsDataStore.settingsFlow,
-        todayFlow
-    ) { subs, settings, today ->
+        todayFlow,
+        refreshingRatesFlow
+    ) { subs, settings, today, isRefreshingRates ->
+        val rateTable = settings.exchangeRateTable
         val pending = subs
             .filter { DueWindowEvaluator.isPending(it, today) }
             .sortedWith(
                 compareBy<Subscription> { DueWindowEvaluator.daysUntilDue(it, today) }
-                    .thenByDescending { it.priceCents }
+                    .thenByDescending { rateTable.convertCentsToCnyExact(it.priceCents, it.currency) }
             )
 
         val pendingConfirm = subs.filter {
             it.status == SubscriptionStatus.ACTIVE && it.pendingConfirm
         }
 
-        val pendingTotalCents = pending.sumOf { it.priceCents }
-        val pendingTotalYuan = BigDecimal.valueOf(pendingTotalCents)
-            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+        val pendingTotalYuan = pending
+            .fold(BigDecimal.ZERO) { acc, sub ->
+                acc.add(rateTable.convertCentsToCnyExact(sub.priceCents, sub.currency))
+            }
+            .setScale(2, RoundingMode.HALF_UP)
 
         MainUiState(
             isLoading = false,
+            isRefreshingRates = isRefreshingRates,
             today = today,
             allSubscriptions = subs,
             pendingSubscriptions = pending,
             pendingConfirmSubscriptions = pendingConfirm,
             pendingTotalYuan = pendingTotalYuan,
-            stats = StatsCalculator.calculate(subs, today),
+            stats = StatsCalculator.calculate(subs, today, rateTable),
             settings = settings
         )
     }.stateIn(
@@ -100,6 +107,30 @@ class MainViewModel(
         todayFlow.value = LocalDate.now()
         viewModelScope.launch {
             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+            val updated = container.exchangeRateService.refreshIfStale()
+            if (updated) {
+                container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+            }
+        }
+    }
+
+    fun refreshExchangeRatesNow() {
+        if (refreshingRatesFlow.value) return
+        viewModelScope.launch {
+            refreshingRatesFlow.value = true
+            try {
+                val result = container.exchangeRateService.refreshNow()
+                result.onSuccess { table ->
+                    container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+                    val hkd = table.rateToCny("HKD").setScale(4, RoundingMode.HALF_UP).toPlainString()
+                    val usd = table.rateToCny("USD").setScale(4, RoundingMode.HALF_UP).toPlainString()
+                    _toastMessage.value = "实时汇率已更新喵！（1 HKD≈¥$hkd，1 USD≈¥$usd）"
+                }.onFailure {
+                    _toastMessage.value = "当前网络无法获取最新汇率，继续使用本地缓存/参考汇率喵～"
+                }
+            } finally {
+                refreshingRatesFlow.value = false
+            }
         }
     }
 

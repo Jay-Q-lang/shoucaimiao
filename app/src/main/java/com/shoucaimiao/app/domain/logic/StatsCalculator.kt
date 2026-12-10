@@ -1,6 +1,7 @@
 package com.shoucaimiao.app.domain.logic
 
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
 import java.math.BigDecimal
@@ -30,7 +31,8 @@ object StatsCalculator {
 
     fun calculate(
         subscriptions: List<Subscription>,
-        today: LocalDate
+        today: LocalDate,
+        rateTable: ExchangeRateTable = ExchangeRateTable()
     ): SubscriptionStats {
         val activeSubs = subscriptions.filter { it.status == SubscriptionStatus.ACTIVE }
         if (activeSubs.isEmpty()) {
@@ -46,13 +48,13 @@ object StatsCalculator {
 
         var totalMonthlyExact = BigDecimal.ZERO
         var totalYearlyExact = BigDecimal.ZERO
-        var next30DaysCents = 0L
+        var next30DaysExact = BigDecimal.ZERO
         val windowEnd = today.plusDays(30)
 
         val categoryMonthlyMap = linkedMapOf<String, Pair<BigDecimal, Int>>()
 
         for (sub in activeSubs) {
-            val priceYuan = sub.priceYuan
+            val priceYuan = rateTable.convertCentsToCnyExact(sub.priceCents, sub.currency)
             val yearlyForSub = when (sub.cycleType) {
                 CycleType.MONTHLY -> priceYuan.multiply(TWELVE)
                 CycleType.QUARTERLY -> priceYuan.multiply(BigDecimal.valueOf(4))
@@ -86,7 +88,7 @@ object StatsCalculator {
                 var guard = 0
                 while (!cursor.isAfter(windowEnd) && guard < 400) {
                     if (!cursor.isBefore(today)) {
-                        next30DaysCents += sub.priceCents
+                        next30DaysExact = next30DaysExact.add(priceYuan)
                     }
                     cursor = BillingDateCalculator.nextDueDate(
                         currentDueDate = cursor,
@@ -115,8 +117,7 @@ object StatsCalculator {
                 )
             }
 
-        val next30Yuan = BigDecimal.valueOf(next30DaysCents)
-            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+        val next30Yuan = next30DaysExact.setScale(2, RoundingMode.HALF_UP)
 
         return SubscriptionStats(
             activeCount = activeSubs.size,

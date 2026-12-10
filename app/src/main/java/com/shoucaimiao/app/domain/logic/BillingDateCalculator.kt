@@ -6,7 +6,48 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
+data class StartDateCalculation(
+    val nextDueDate: LocalDate,
+    val anchorDay: Int,
+    val cycleCount: Int
+)
+
 object BillingDateCalculator {
+
+    /**
+     * 根据首次订阅/开通日期 [startDate] 与扣款周期，自动推算防漂移锚定日与距离 [referenceToday] 最近的下一续费日。
+     * - 首次订阅当天已经支付首期费用，因此至少往后推算 1 个周期；
+     * - 若历史订阅推算出的续费日早于 [referenceToday]，则继续按周期无漂移顺延至首个 >= [referenceToday] 的日期。
+     */
+    fun calculateFromStartDate(
+        startDate: LocalDate,
+        cycleType: CycleType,
+        customCycleDays: Int? = null,
+        referenceToday: LocalDate
+    ): StartDateCalculation {
+        val safeAnchor = startDate.dayOfMonth.coerceIn(1, 31)
+        var cycleCount = 1
+        var candidate = nextDueDate(
+            currentDueDate = startDate,
+            anchorDay = safeAnchor,
+            cycleType = cycleType,
+            customCycleDays = customCycleDays
+        )
+        while (candidate.isBefore(referenceToday)) {
+            candidate = nextDueDate(
+                currentDueDate = candidate,
+                anchorDay = safeAnchor,
+                cycleType = cycleType,
+                customCycleDays = customCycleDays
+            )
+            cycleCount++
+        }
+        return StartDateCalculation(
+            nextDueDate = candidate,
+            anchorDay = safeAnchor,
+            cycleCount = cycleCount
+        )
+    }
 
     /**
      * 计算从 [currentDueDate] 顺延一个周期后的下次扣款日。

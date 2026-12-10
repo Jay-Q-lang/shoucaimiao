@@ -13,6 +13,7 @@ data class Subscription(
     val currency: String = "CNY",
     val cycleType: CycleType,
     val customCycleDays: Int? = null,
+    val startDate: LocalDate? = null,
     val nextDueDate: LocalDate,
     val anchorDay: Int = nextDueDate.dayOfMonth,
     val autoRenew: Boolean = true,
@@ -46,13 +47,39 @@ data class Subscription(
 
     companion object {
         val DEFAULT_CATEGORIES = listOf(
-            "影音娱乐",
+            "影视娱乐",
+            "手机号/通信",
+            "AI服务",
             "效率工具",
             "云存储",
-            "AI服务",
-            "生活会员",
+            "游戏会员",
+            "网络/服务器",
+            "生活购物",
+            "阅读学习",
             "其他"
         )
+
+        fun normalizeCategory(raw: String): String {
+            val trimmed = raw.trim()
+            return when {
+                trimmed.isEmpty() -> "其他"
+                trimmed == "影音娱乐" -> "影视娱乐"
+                else -> trimmed
+            }
+        }
+
+        fun resolveFilterCategories(existingCategories: Iterable<String>): List<String> {
+            val baseWithoutOther = DEFAULT_CATEGORIES.filter { it != "其他" }
+            val result = LinkedHashSet<String>(baseWithoutOther)
+            for (raw in existingCategories) {
+                val normalized = normalizeCategory(raw)
+                if (normalized != "其他") {
+                    result.add(normalized)
+                }
+            }
+            result.add("其他")
+            return result.toList()
+        }
 
         fun yuanToCents(yuanText: String): Long? {
             val trimmed = yuanText.trim()
