@@ -18,11 +18,12 @@ class BackupManagerTest {
         val list = listOf(
             Subscription(
                 id = 10L,
-                name = "哔哩哔哩大会员",
-                category = "影音娱乐",
-                priceCents = 14800L,
-                currency = "CNY",
+                name = "Club Sim",
+                category = "手机号/通信",
+                priceCents = 1500L,
+                currency = "HKD",
                 cycleType = CycleType.YEARLY,
+                startDate = LocalDate.of(2024, 2, 29),
                 nextDueDate = LocalDate.of(2027, 2, 28),
                 anchorDay = 29,
                 autoRenew = true,
@@ -56,7 +57,8 @@ class BackupManagerTest {
         )
 
         val json = BackupManager.exportToJson(list, exportedAt = t1)
-        assertTrue(json.contains("哔哩哔哩大会员"))
+        assertTrue(json.contains("Club Sim"))
+        assertTrue(json.contains("2024-02-29"))
 
         val importedResult = BackupManager.importFromJson(json)
         assertTrue(importedResult.isSuccess)
@@ -70,5 +72,39 @@ class BackupManagerTest {
     fun `importFromJson returns failure on malformed json`() {
         val badResult = BackupManager.importFromJson("{not-valid-json")
         assertTrue(badResult.isFailure)
+    }
+
+    @Test
+    fun `importFromJson remains backward compatible with schemaVersion 1 backups without startDate`() {
+        val legacyV1Json = """
+            {
+              "schemaVersion": 1,
+              "appName": "守财喵",
+              "exportedAt": "2026-12-09T10:00:00Z",
+              "subscriptions": [
+                {
+                  "id": 1,
+                  "name": "旧版视频会员",
+                  "category": "影音娱乐",
+                  "priceCents": 2500,
+                  "currency": "CNY",
+                  "cycleType": "MONTHLY",
+                  "nextDueDate": "2027-01-15",
+                  "anchorDay": 15,
+                  "autoRenew": true,
+                  "isTrial": false,
+                  "createdAtEpochMs": 1760000000000,
+                  "updatedAtEpochMs": 1760000000000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val result = BackupManager.importFromJson(legacyV1Json)
+        assertTrue(result.isSuccess)
+        val sub = result.getOrThrow().single()
+        assertEquals(null, sub.startDate)
+        assertEquals("影视娱乐", sub.category)
+        assertEquals("CNY", sub.currency)
     }
 }
