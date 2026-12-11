@@ -50,14 +50,15 @@ class ReminderCoordinator(
             allSubs = repository.getAllOnce()
         }
 
-        // 3. 同步通知栏与红米 K80 桌面图标角标
+        // 3. 同步通知栏与桌面图标角标（按用户当前语言渲染通知文案与操作按钮）
         badgeManager.syncPendingNotifications(
             subscriptions = allSubs,
             today = today,
             now = nowInstant,
             showDailySummary = settings.dailySummaryEnabled,
             forceAlert = forceAlert,
-            rateTable = settings.exchangeRateTable
+            rateTable = settings.exchangeRateTable,
+            language = settings.resolvedLanguage()
         )
 
         // 4. 安排下一个最近的精准闹钟唤醒点

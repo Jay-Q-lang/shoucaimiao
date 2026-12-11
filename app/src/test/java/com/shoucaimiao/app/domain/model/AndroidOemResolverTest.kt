@@ -63,4 +63,48 @@ class AndroidOemResolverTest {
         assertEquals(AndroidOemFamily.GENERIC, pixel.family)
         assertFalse(pixel.recentTaskLockGuide.contains("红米 K80"))
     }
+
+    @Test
+    fun `resolves all 8 OEM families in English mode without any Chinese characters`() {
+        val cjkRegex = Regex("[\\u4e00-\\u9fff]")
+        val samples = listOf(
+            listOf("Xiaomi", "Redmi", "", "15"),
+            listOf("HUAWEI", "HUAWEI", "ALN-AL00", "12"),
+            listOf("HONOR", "HONOR", "PGT-AN10", "14"),
+            listOf("OnePlus", "OnePlus", "PJZ110", "15"),
+            listOf("vivo", "iQOO", "V2307A", "14"),
+            listOf("samsung", "samsung", "SM-S9280", "14"),
+            listOf("Meizu", "meizu", "MEIZU 21", "14"),
+            listOf("Google", "google", "Pixel 9", "15")
+        )
+        for ((mfg, brand, model, rel) in samples) {
+            val profile = AndroidOemResolver.resolve(
+                manufacturer = mfg,
+                brand = brand,
+                model = model,
+                androidRelease = rel,
+                language = ResolvedLanguage.EN
+            )
+            val allFields = listOf(
+                profile.brandDisplayName,
+                profile.deviceSummary,
+                profile.healthCheckSummaryHint,
+                profile.batteryDescription,
+                profile.batterySecondaryButtonLabel,
+                profile.autostartTitle,
+                profile.autostartDescription,
+                profile.autostartButtonLabel,
+                profile.autostartConfirmLabel,
+                profile.badgeGuideDescription,
+                profile.recentTaskLockTitle,
+                profile.recentTaskLockGuide
+            )
+            for (field in allFields) {
+                assertFalse(
+                    "OEM ${profile.family} leaked CJK in English mode: $field",
+                    cjkRegex.containsMatchIn(field)
+                )
+            }
+        }
+    }
 }

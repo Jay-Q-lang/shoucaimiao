@@ -1,5 +1,9 @@
 package com.shoucaimiao.app.ui.stats
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,7 +29,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,16 +47,24 @@ import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.R
 import com.shoucaimiao.app.domain.logic.CategoryShare
 import com.shoucaimiao.app.ui.MainUiState
+import com.shoucaimiao.app.ui.i18n.LocalAppStrings
 import com.shoucaimiao.app.ui.theme.ChartColors
+import com.shoucaimiao.app.ui.theme.TABULAR_NUMS
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(uiState: MainUiState) {
+    val strings = LocalAppStrings.current
     val stats = uiState.stats
+    val monthlyStr = stats.monthlyAverageYuan.toPlainString()
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
@@ -56,7 +74,7 @@ fun StatsScreen(uiState: MainUiState) {
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "支出统计",
+                            text = strings.statsTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -70,64 +88,68 @@ fun StatsScreen(uiState: MainUiState) {
                 .fillMaxSize()
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 核心指标 1：月均支出
             item(key = "monthly_hero") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(
-                            text = "月均支出（年费、季费已折算成月）",
+                            text = strings.statsMonthlyTitle,
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "¥$monthlyStr",
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "¥${stats.monthlyAverageYuan.toPlainString()}",
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "当前共 ${stats.activeCount} 项生效中订阅 · 外币订阅已按汇率折算为人民币",
+                            text = strings.statsMonthlySubtitle(stats.activeCount),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            // 核心指标 2 & 3：年度总计 + 未来30天预计扣款
             item(key = "yearly_and_next30") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     MetricCard(
-                        title = "年度总计",
+                        title = strings.statsYearlyTitle,
                         amount = "¥${stats.yearlyTotalYuan.toPlainString()}",
-                        subtitle = "按生效订阅年化计算",
+                        subtitle = strings.statsYearlySubtitle,
                         modifier = Modifier.weight(1f)
                     )
                     MetricCard(
-                        title = "未来30天预计扣款",
+                        title = strings.statsNext30Title,
                         amount = "¥${stats.next30DaysYuan.toPlainString()}",
-                        subtitle = "含30天内到期的年/季费",
+                        subtitle = strings.statsNext30Subtitle,
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            // 分类占比环形图 + 条形图
             item(key = "category_breakdown") {
-                CategoryBreakdownCard(shares = stats.categoryShares)
+                CategoryBreakdownCard(
+                    shares = stats.categoryShares,
+                    monthlyTotalYuan = monthlyStr
+                )
             }
         }
     }
@@ -142,10 +164,12 @@ private fun MetricCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-        )
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -156,8 +180,10 @@ private fun MetricCard(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = amount,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFeatureSettings = TABULAR_NUMS
+                ),
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -171,16 +197,36 @@ private fun MetricCard(
 }
 
 @Composable
-private fun CategoryBreakdownCard(shares: List<CategoryShare>) {
+private fun CategoryBreakdownCard(
+    shares: List<CategoryShare>,
+    monthlyTotalYuan: String
+) {
+    val strings = LocalAppStrings.current
+    var startAnim by remember { mutableStateOf(false) }
+    LaunchedEffect(shares) {
+        startAnim = true
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (startAnim) 1f else 0f,
+        animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+        label = "donutSweep"
+    )
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
-                text = "分类支出占比（按月均折算）",
+                text = strings.statsBreakdownTitle,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -195,61 +241,75 @@ private fun CategoryBreakdownCard(shares: List<CategoryShare>) {
                         Image(
                             painter = painterResource(id = R.drawable.img_cat_empty_ledger),
                             contentDescription = null,
-                            modifier = Modifier.size(116.dp)
+                            modifier = Modifier.size(124.dp)
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "暂无生效中的订阅数据喵～",
+                            text = strings.statsEmptyText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             } else {
-                // 环形图
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(160.dp)) {
-                        val strokeWidth = 28.dp.toPx()
+                    Canvas(modifier = Modifier.size(172.dp)) {
+                        val strokeWidth = 24.dp.toPx()
+                        drawArc(
+                            color = trackColor.copy(alpha = 0.45f),
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                        )
+
+                        val gapDeg = if (shares.size > 1) 3.0f else 0f
+                        val totalSweepBudget = (360f - gapDeg * shares.size).coerceAtLeast(180f) * progress
                         var startAngle = -90f
                         shares.forEachIndexed { index, share ->
-                            val sweep = (share.ratio * 360f).coerceAtLeast(if (share.ratio > 0f) 2f else 0f)
+                            val rawSweep = share.ratio * totalSweepBudget
+                            val sweep = if (share.ratio > 0f) rawSweep.coerceAtLeast(1.5f * progress) else 0f
                             val color = ChartColors[index % ChartColors.size]
                             drawArc(
                                 color = color,
-                                startAngle = startAngle,
+                                startAngle = startAngle + gapDeg / 2f,
                                 sweepAngle = sweep,
                                 useCenter = false,
                                 style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
                             )
-                            startAngle += sweep
+                            startAngle += sweep + gapDeg
                         }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "${shares.size} 个分类",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "月均构成",
+                            text = strings.statsDonutCenterTop,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "¥$monthlyTotalYuan",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-                // 分类条形占比明细
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     shares.forEachIndexed { index, share ->
                         val color = ChartColors[index % ChartColors.size]
                         val percentText = "%.1f%%".format(share.ratio * 100f)
+                        val catLabel = strings.categoryLabel(share.category)
                         Column {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -265,30 +325,38 @@ private fun CategoryBreakdownCard(shares: List<CategoryShare>) {
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "${share.category} (${share.count})",
+                                        text = "$catLabel (${share.count})",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
                                 Text(
-                                    text = "¥${share.monthlyYuan.toPlainString()}/月 · $percentText",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = strings.statsPerMonthSuffix(
+                                        share.monthlyYuan.toPlainString(),
+                                        percentText
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFeatureSettings = TABULAR_NUMS
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .height(7.dp)
+                                    .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(fraction = share.ratio.coerceIn(0.02f, 1f))
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp))
+                                        .fillMaxWidth(
+                                            fraction = (share.ratio * progress).coerceIn(0.02f, 1f)
+                                        )
+                                        .height(7.dp)
+                                        .clip(CircleShape)
                                         .background(color)
                                 )
                             }

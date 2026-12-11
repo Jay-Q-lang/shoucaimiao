@@ -59,13 +59,37 @@ data class Subscription(
             "其他"
         )
 
+        val PRESET_ENGLISH_LABELS: Map<String, String> = linkedMapOf(
+            "影视娱乐" to "Entertainment",
+            "手机号/通信" to "Mobile & SIM",
+            "AI服务" to "AI Services",
+            "效率工具" to "Productivity",
+            "云存储" to "Cloud Storage",
+            "游戏会员" to "Gaming",
+            "网络/服务器" to "Network & VPS",
+            "生活购物" to "Shopping & Life",
+            "阅读学习" to "Reading & Study",
+            "其他" to "Other"
+        )
+
+        private val ENGLISH_TO_CANONICAL: Map<String, String> = buildMap {
+            for ((canonicalZh, enLabel) in PRESET_ENGLISH_LABELS) {
+                put(enLabel.lowercase(), canonicalZh)
+            }
+            put("streaming & media", "影视娱乐")
+            put("phone & sim", "手机号/通信")
+            put("ai service", "AI服务")
+            put("lifestyle & shopping", "生活购物")
+            put("reading & learning", "阅读学习")
+            put("others", "其他")
+        }
+
         fun normalizeCategory(raw: String): String {
             val trimmed = raw.trim()
-            return when {
-                trimmed.isEmpty() -> "其他"
-                trimmed == "影音娱乐" -> "影视娱乐"
-                else -> trimmed
-            }
+            if (trimmed.isEmpty()) return "其他"
+            if (trimmed == "影音娱乐") return "影视娱乐"
+            val fromEnglish = ENGLISH_TO_CANONICAL[trimmed.lowercase()]
+            return fromEnglish ?: trimmed
         }
 
         fun resolveFilterCategories(existingCategories: Iterable<String>): List<String> {

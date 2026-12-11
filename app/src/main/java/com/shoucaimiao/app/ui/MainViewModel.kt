@@ -6,11 +6,16 @@ import androidx.lifecycle.viewModelScope
 import com.shoucaimiao.app.AppContainer
 import com.shoucaimiao.app.data.preferences.AppSettings
 import com.shoucaimiao.app.data.preferences.ThemeMode
+import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
 import com.shoucaimiao.app.domain.logic.StatsCalculator
 import com.shoucaimiao.app.domain.logic.SubscriptionStats
+import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
+import com.shoucaimiao.app.notification.NotificationChannelHelper
+import com.shoucaimiao.app.ui.i18n.AppStrings
+import com.shoucaimiao.app.ui.i18n.appStringsFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,12 +27,6 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
-
-enum class HomeFilter(val label: String) {
-    ACTIVE("生效中"),
-    ALL("全部"),
-    INACTIVE("已停用")
-}
 
 data class MainUiState(
     val isLoading: Boolean = true,
@@ -92,6 +91,9 @@ class MainViewModel(
         initialValue = MainUiState()
     )
 
+    private fun currentStrings(): AppStrings =
+        appStringsFor(uiState.value.settings.resolvedLanguage())
+
     fun consumeToast() {
         _toastMessage.value = null
     }
@@ -120,13 +122,14 @@ class MainViewModel(
             refreshingRatesFlow.value = true
             try {
                 val result = container.exchangeRateService.refreshNow()
+                val strings = currentStrings()
                 result.onSuccess { table ->
                     container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
                     val hkd = table.rateToCny("HKD").setScale(4, RoundingMode.HALF_UP).toPlainString()
                     val usd = table.rateToCny("USD").setScale(4, RoundingMode.HALF_UP).toPlainString()
-                    _toastMessage.value = "实时汇率已更新喵！（1 HKD≈¥$hkd，1 USD≈¥$usd）"
+                    _toastMessage.value = strings.toastRatesUpdated(hkd, usd)
                 }.onFailure {
-                    _toastMessage.value = "当前网络无法获取最新汇率，继续使用本地缓存/参考汇率喵～"
+                    _toastMessage.value = strings.toastRatesFailed
                 }
             } finally {
                 refreshingRatesFlow.value = false
@@ -137,14 +140,17 @@ class MainViewModel(
     fun saveSubscription(subscription: Subscription, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
             val now = Instant.now()
-            val toSave = if (subscription.id == 0L) {
-                subscription.copy(createdAt = now, updatedAt = now)
+            val normalizedSub = subscription.copy(
+                category = Subscription.normalizeCategory(subscription.category)
+            )
+            val toSave = if (normalizedSub.id == 0L) {
+                normalizedSub.copy(createdAt = now, updatedAt = now)
             } else {
-                subscription.copy(updatedAt = now)
+                normalizedSub.copy(updatedAt = now)
             }
             container.repository.upsert(toSave)
             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-            _toastMessage.value = "已保存「${subscription.name}」喵～"
+            _toastMessage.value = currentStrings().toastSaved(toSave.name)
             onSaved()
         }
     }
@@ -154,7 +160,7 @@ class MainViewModel(
             container.repository.deleteById(subscription.id)
             container.badgeManager.cancelSubscriptionNotification(subscription.id)
             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-            _toastMessage.value = "已删除「${subscription.name}」"
+            _toastMessage.value = currentStrings().toastDeleted(subscription.name)
             onDeleted()
         }
     }
@@ -162,14 +168,14 @@ class MainViewModel(
     fun markRenewed(subscriptionId: Long) {
         viewModelScope.launch {
             container.reminderCoordinator.markRenewed(subscriptionId)
-            _toastMessage.value = "已顺延到下个周期喵！"
+            _toastMessage.value = currentStrings().toastMarkedRenewed
         }
     }
 
     fun markCancelled(subscriptionId: Long) {
         viewModelScope.launch {
             container.reminderCoordinator.markCancelled(subscriptionId)
-            _toastMessage.value = "已标记为取消，不再提醒喵～"
+            _toastMessage.value = currentStrings().toastMarkedCancelled
         }
     }
 
@@ -182,21 +188,21 @@ class MainViewModel(
                 )
             )
             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-            _toastMessage.value = "已重新启用「${subscription.name}」喵～"
+            _toastMessage.value = currentStrings().toastReactivated(subscription.name)
         }
     }
 
     fun snooze(subscriptionId: Long) {
         viewModelScope.launch {
             container.reminderCoordinator.snooze(subscriptionId)
-            _toastMessage.value = "好的喵，稍后再提醒主人～"
+            _toastMessage.value = currentStrings().toastSnoozed
         }
     }
 
     fun confirmAutoRenewalChecked(subscriptionId: Long) {
         viewModelScope.launch {
             container.reminderCoordinator.confirmAutoRenewalChecked(subscriptionId)
-            _toastMessage.value = "已确认本期扣款喵～"
+            _toastMessage.value = currentStrings().toastConfirmedCharge
         }
     }
 
@@ -204,7 +210,8 @@ class MainViewModel(
         viewModelScope.launch {
             container.settingsDataStore.updateReminderTime(hour, minute)
             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-            _toastMessage.value = "每日提醒时间已更新为 %02d:%02d 喵～".format(hour, minute)
+            val timeStr = "%02d:%02d".format(hour, minute)
+            _toastMessage.value = currentStrings().toastReminderTimeUpdated(timeStr)
         }
     }
 
@@ -218,6 +225,21 @@ class MainViewModel(
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             container.settingsDataStore.setThemeMode(mode)
+        }
+    }
+
+    fun setThemePalette(palette: ThemePalette) {
+        viewModelScope.launch {
+            container.settingsDataStore.setThemePalette(palette)
+        }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            container.settingsDataStore.setAppLanguage(language)
+            val resolved = language.resolveEffective()
+            NotificationChannelHelper.ensureChannelsCreated(container.appContext, resolved)
+            container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
         }
     }
 
@@ -240,11 +262,13 @@ class MainViewModel(
     }
 
     fun sendTestNotification() {
-        val ok = container.badgeManager.sendTestNotification()
+        val resolvedLang = uiState.value.settings.resolvedLanguage()
+        val strings = appStringsFor(resolvedLang)
+        val ok = container.badgeManager.sendTestNotification(resolvedLang)
         _toastMessage.value = if (ok) {
-            "测试通知已发送喵！可退回桌面查看角标～"
+            strings.toastTestNotifSent
         } else {
-            "通知权限未开启，请先在上方第1项授予通知权限喵！"
+            strings.toastTestNotifBlocked
         }
     }
 
@@ -253,15 +277,21 @@ class MainViewModel(
         overwriteAll: Boolean
     ) {
         viewModelScope.launch {
+            val normalizedImported = imported.map {
+                it.copy(
+                    id = 0L,
+                    category = Subscription.normalizeCategory(it.category)
+                )
+            }
             if (overwriteAll) {
-                container.repository.replaceAll(imported.map { it.copy(id = 0L) })
+                container.repository.replaceAll(normalizedImported)
             } else {
-                for (item in imported) {
-                    container.repository.upsert(item.copy(id = 0L))
+                for (item in normalizedImported) {
+                    container.repository.upsert(item)
                 }
             }
             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-            _toastMessage.value = "成功导入 ${imported.size} 条订阅数据喵！"
+            _toastMessage.value = currentStrings().toastImported(normalizedImported.size)
         }
     }
 

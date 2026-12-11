@@ -1,7 +1,9 @@
 package com.shoucaimiao.app.ui.editor
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,10 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,12 +42,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -53,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -63,6 +71,9 @@ import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionSource
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
+import com.shoucaimiao.app.ui.components.CategoryVisuals
+import com.shoucaimiao.app.ui.i18n.LocalAppStrings
+import com.shoucaimiao.app.ui.theme.TABULAR_NUMS
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
@@ -85,17 +96,26 @@ fun SubscriptionEditorScreen(
     onMarkRenewed: (Long) -> Unit,
     onMarkCancelled: (Long) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val initialDate = existing?.nextDueDate ?: today.plusMonths(1)
     val initialTrialDate = existing?.trialEndDate ?: today.plusDays(7)
     val initialStartDate = existing?.startDate ?: today
+    val initialCanonicalCategory = existing?.category?.let(Subscription::normalizeCategory)
+        ?: Subscription.DEFAULT_CATEGORIES.first()
 
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
-    var category by rememberSaveable {
-        mutableStateOf(
-            existing?.category?.let(Subscription::normalizeCategory)
-                ?: Subscription.DEFAULT_CATEGORIES.first()
-        )
+    var categoryInput by rememberSaveable {
+        mutableStateOf(strings.categoryLabel(initialCanonicalCategory))
     }
+
+    // Keep preset category text synchronized if language changes while editor is open
+    LaunchedEffect(strings.language) {
+        val norm = Subscription.normalizeCategory(categoryInput)
+        if (norm in Subscription.DEFAULT_CATEGORIES) {
+            categoryInput = strings.categoryLabel(norm)
+        }
+    }
+
     var currency by rememberSaveable {
         mutableStateOf(CurrencyCatalog.normalizeCode(existing?.currency ?: "CNY"))
     }
@@ -143,6 +163,7 @@ fun SubscriptionEditorScreen(
     val trialEndDate = LocalDate.ofEpochDay(trialEndDateEpochDay)
     val selectedCurrencyOption = CurrencyCatalog.optionFor(currency)
     val liveParsedCents = Subscription.yuanToCents(priceText)
+    val normalizedSelectedCategory = Subscription.normalizeCategory(categoryInput)
 
     fun applyStartDateAutoCalc(
         targetStartDate: LocalDate,
@@ -167,18 +188,18 @@ fun SubscriptionEditorScreen(
     fun validateAndSave() {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
-            errorMessage = "请输入订阅名称喵～"
+            errorMessage = strings.editorErrEmptyName
             return
         }
         val cents = Subscription.yuanToCents(priceText)
         if (cents == null) {
-            errorMessage = "请输入有效的金额（如 15 或 19.9）喵～"
+            errorMessage = strings.editorErrInvalidPrice
             return
         }
         val customDays = if (cycleType == CycleType.CUSTOM_DAYS) {
             val d = customDaysText.trim().toIntOrNull()
             if (d == null || d < 1) {
-                errorMessage = "自定义周期天数必须为 >= 1 的整数喵～"
+                errorMessage = strings.editorErrInvalidCustomDays
                 return
             }
             d
@@ -192,7 +213,7 @@ fun SubscriptionEditorScreen(
         val result = Subscription(
             id = existing?.id ?: 0L,
             name = trimmedName,
-            category = Subscription.normalizeCategory(category),
+            category = Subscription.normalizeCategory(categoryInput),
             priceCents = cents,
             currency = CurrencyCatalog.normalizeCode(currency),
             cycleType = cycleType,
@@ -217,12 +238,21 @@ fun SubscriptionEditorScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(if (existing == null) "新增订阅" else "编辑订阅") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                title = {
+                    Text(
+                        text = if (existing == null) strings.editorNewTitle else strings.editorEditTitle,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 actions = {
@@ -230,13 +260,13 @@ fun SubscriptionEditorScreen(
                         IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(
                                 Icons.Default.Delete,
-                                contentDescription = "删除订阅",
+                                contentDescription = strings.delete,
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
                     }
                     TextButton(onClick = ::validateAndSave) {
-                        Text("保存", fontWeight = FontWeight.Bold)
+                        Text(strings.save, fontWeight = FontWeight.Bold)
                     }
                 }
             )
@@ -247,7 +277,7 @@ fun SubscriptionEditorScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (errorMessage != null) {
@@ -255,6 +285,7 @@ fun SubscriptionEditorScreen(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer
                     ),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -267,93 +298,98 @@ fun SubscriptionEditorScreen(
             }
 
             if (existing != null && existing.status == SubscriptionStatus.ACTIVE) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                EditorGroupCard(title = strings.editorQuickActionsLabel) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "快捷操作：",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    onMarkCancelled(existing.id)
-                                    onBack()
-                                }
-                            ) {
-                                Text("标记已取消")
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    onMarkRenewed(existing.id)
-                                    onBack()
-                                }
-                            ) {
-                                Text("标记已续费")
-                            }
+                        OutlinedButton(
+                            onClick = {
+                                onMarkCancelled(existing.id)
+                                onBack()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.editorMarkCancelledBtn)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                onMarkRenewed(existing.id)
+                                onBack()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.editorMarkRenewedBtn)
                         }
                     }
                 }
             }
 
-            OutlinedTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    errorMessage = null
-                },
-                label = { Text("订阅名称 *") },
-                placeholder = { Text("例如：哔哩哔哩大会员、iCloud+ 200GB") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Group 1: Basic Info & Category
+            EditorGroupCard(title = strings.editorGroupBasicTitle) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        errorMessage = null
+                    },
+                    label = { Text(strings.editorNameLabel) },
+                    placeholder = { Text(strings.editorNamePlaceholder) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            Column {
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
-                    text = "分类",
+                    text = strings.editorCategoryLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     for (preset in Subscription.DEFAULT_CATEGORIES) {
+                        val isSelected = normalizedSelectedCategory == preset &&
+                            categoryInput.trim().isNotEmpty()
                         FilterChip(
-                            selected = category == preset,
-                            onClick = { category = preset },
-                            label = { Text(preset) }
+                            selected = isSelected,
+                            onClick = {
+                                categoryInput = strings.categoryLabel(preset)
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(id = CategoryVisuals.iconResFor(preset)),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(strings.categoryLabel(preset)) }
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    label = { Text("自定义或确认分类") },
+                    value = categoryInput,
+                    onValueChange = { categoryInput = it },
+                    label = { Text(strings.editorCustomCategoryLabel) },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            Column {
+            // Group 2: Currency, Price & Billing Cycle / Dates
+            EditorGroupCard(title = strings.editorGroupBillingTitle) {
                 Text(
-                    text = "支付币种（外币自动按汇率折算人民币统计）",
+                    text = strings.editorCurrencyLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 2.dp)
@@ -365,11 +401,12 @@ fun SubscriptionEditorScreen(
                         FilterChip(
                             selected = currency == opt.code,
                             onClick = { currency = opt.code },
-                            label = { Text("${opt.code} ${opt.chineseName}") }
+                            label = { Text("${opt.code} ${opt.displayName(strings.language)}") }
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+
+                Spacer(modifier = Modifier.height(10.dp))
                 val liveApproxCny = if (!rateTable.isCny(currency) && liveParsedCents != null) {
                     rateTable.formatApproxCny(liveParsedCents, currency)
                 } else {
@@ -382,15 +419,23 @@ fun SubscriptionEditorScreen(
                         errorMessage = null
                     },
                     label = {
-                        Text("金额（${selectedCurrencyOption.chineseName} ${selectedCurrencyOption.code}） *")
+                        Text(
+                            strings.editorAmountLabel(
+                                selectedCurrencyOption.displayName(strings.language),
+                                selectedCurrencyOption.code
+                            )
+                        )
                     },
-                    placeholder = { Text("例如：15 或 19.90") },
+                    placeholder = { Text(strings.editorAmountPlaceholder) },
                     prefix = { Text("${selectedCurrencyOption.symbol} ") },
                     suffix = if (liveApproxCny != null) {
                         {
                             Text(
                                 text = liveApproxCny,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFeatureSettings = TABULAR_NUMS
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -398,25 +443,31 @@ fun SubscriptionEditorScreen(
                         null
                     },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
+
                 if (!rateTable.isCny(currency)) {
                     val unitRate = rateTable.rateToCny(currency)
                         .setScale(4, RoundingMode.HALF_UP)
                         .stripTrailingZeros()
                         .toPlainString()
+                    val localizedSource = strings.localizeRateSource(rateTable.source)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 2.dp),
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "当前汇率：1 $currency ≈ ¥$unitRate（${rateTable.source}）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                            text = strings.editorLiveRateHint(currency, unitRate, localizedSource),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
                         )
                         TextButton(
                             onClick = onRefreshRates,
@@ -424,21 +475,20 @@ fun SubscriptionEditorScreen(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
                             Text(
-                                text = if (isRefreshingRates) "刷新中..." else "刷新汇率",
+                                text = if (isRefreshingRates) strings.refreshingText else strings.refreshRatesBtn,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
                 }
-            }
 
-            Column {
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "扣款周期",
+                    text = strings.editorCycleLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (type in CycleType.entries) {
                         FilterChip(
@@ -449,12 +499,12 @@ fun SubscriptionEditorScreen(
                                     applyStartDateAutoCalc(startDate, type, customDaysText)
                                 }
                             },
-                            label = { Text(type.label) }
+                            label = { Text(strings.cycleTypeOptionLabel(type)) }
                         )
                     }
                 }
                 if (cycleType == CycleType.CUSTOM_DAYS) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = customDaysText,
                         onValueChange = {
@@ -463,63 +513,112 @@ fun SubscriptionEditorScreen(
                                 applyStartDateAutoCalc(startDate, cycleType, it)
                             }
                         },
-                        label = { Text("自定义间隔天数 *") },
-                        suffix = { Text("天") },
+                        label = { Text(strings.editorCustomDaysLabel) },
+                        suffix = { Text(strings.editorDaysSuffix) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
 
-            HorizontalDivider()
+                Spacer(modifier = Modifier.height(14.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("自动续费", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = if (autoRenew) {
-                            "开启：到期自动扣款，本喵会用防扣款警告语气提醒取消"
-                        } else {
-                            "关闭：手动续费，到期后停留在待处理状态询问是否续费"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // First Subscribed Date Auto-Calc Sub-panel
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.editorStartDateTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = strings.editorStartDateDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (hasStartDate) {
+                                TextButton(onClick = { hasStartDate = false }) {
+                                    Text(strings.clear)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = { showStartDatePicker = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.DateRange, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (hasStartDate) {
+                                    strings.editorStartDateSelected(startDate.format(DATE_FMT))
+                                } else {
+                                    strings.editorStartDatePickBtn
+                                }
+                            )
+                        }
+                        if (hasStartDate && !isTrial) {
+                            val previewCustomDays = if (cycleType == CycleType.CUSTOM_DAYS) {
+                                (customDaysText.trim().toIntOrNull() ?: 30).coerceAtLeast(1)
+                            } else {
+                                null
+                            }
+                            val previewCalc = BillingDateCalculator.calculateFromStartDate(
+                                startDate = startDate,
+                                cycleType = cycleType,
+                                customCycleDays = previewCustomDays,
+                                referenceToday = today
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = strings.editorStartDateAutoCalcHint(
+                                    strings.cycleTypeOptionLabel(cycleType),
+                                    previewCalc.cycleCount,
+                                    nextDueDate.format(DATE_FMT)
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(checked = autoRenew, onCheckedChange = { autoRenew = it })
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("当前处于免费试用期", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = "试用期在最后一天额外增加中午 12:30 加急提醒，防止忘记退订",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (isTrial) {
+                    OutlinedButton(
+                        onClick = { showTrialDatePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.DateRange, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.editorTrialEndDateBtn(trialEndDate.format(DATE_FMT)))
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { showDueDatePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.DateRange, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.editorNextDueDateBtn(nextDueDate.format(DATE_FMT)))
+                    }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(checked = isTrial, onCheckedChange = { isTrial = it })
-            }
 
-            // 首次订阅日期（选填，选定后根据周期自动换算下次扣款日与防漂移锚定日）
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                if (cycleType != CycleType.CUSTOM_DAYS) {
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -527,167 +626,145 @@ fun SubscriptionEditorScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "首次订阅日期（自动换算下次续费日）",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                text = strings.editorAnchorDayTitle(anchorDay),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "照着付款账单填入首次开通日，自动按月/季/年推算下次续费时间，免去心算喵～",
+                                text = strings.editorAnchorDayDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (hasStartDate) {
-                            TextButton(onClick = { hasStartDate = false }) {
-                                Text("清除")
-                            }
+                        Row {
+                            TextButton(
+                                onClick = { anchorDay = (anchorDay - 1).coerceIn(1, 31) }
+                            ) { Text("-1") }
+                            TextButton(
+                                onClick = { anchorDay = (anchorDay + 1).coerceIn(1, 31) }
+                            ) { Text("+1") }
                         }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = { showStartDatePicker = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.DateRange, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (hasStartDate) {
-                                "首次订阅日：${startDate.format(DATE_FMT)}（点击重选自动重算）"
-                            } else {
-                                "点击选择首次订阅日期（自动推算到期日）"
-                            }
-                        )
-                    }
-                    if (hasStartDate && !isTrial) {
-                        val previewCustomDays = if (cycleType == CycleType.CUSTOM_DAYS) {
-                            (customDaysText.trim().toIntOrNull() ?: 30).coerceAtLeast(1)
-                        } else {
-                            null
-                        }
-                        val previewCalc = BillingDateCalculator.calculateFromStartDate(
-                            startDate = startDate,
-                            cycleType = cycleType,
-                            customCycleDays = previewCustomDays,
-                            referenceToday = today
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "✨ 已按 ${cycleType.label} 自动推算至第 ${previewCalc.cycleCount} 期续费日：${nextDueDate.format(DATE_FMT)}（下方仍可手动微调）",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
                     }
                 }
             }
 
-            if (isTrial) {
-                OutlinedButton(
-                    onClick = { showTrialDatePicker = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.DateRange, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("免费试用到期日：${trialEndDate.format(DATE_FMT)}（点击修改）")
-                }
-            } else {
-                OutlinedButton(
-                    onClick = { showDueDatePicker = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.DateRange, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("下次扣款日/到期日：${nextDueDate.format(DATE_FMT)}（点击手动微调）")
-                }
-            }
-
-            if (cycleType != CycleType.CUSTOM_DAYS) {
+            // Group 3: Renewal Mode & Cancellation Notes
+            EditorGroupCard(title = strings.editorGroupRenewalTitle) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.editorAutoRenewTitle, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "锚定扣款日：每周期第 $anchorDay 日",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "如 1月31日开通锚定31日，2月顺延至28/29日，3月自动回到31日不漂移",
+                            text = if (autoRenew) {
+                                strings.editorAutoRenewOnDesc
+                            } else {
+                                strings.editorAutoRenewOffDesc
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Row {
-                        TextButton(
-                            onClick = { anchorDay = (anchorDay - 1).coerceIn(1, 31) }
-                        ) { Text("-1") }
-                        TextButton(
-                            onClick = { anchorDay = (anchorDay + 1).coerceIn(1, 31) }
-                        ) { Text("+1") }
-                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(checked = autoRenew, onCheckedChange = { autoRenew = it })
                 }
-            }
 
-            HorizontalDivider()
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedTextField(
-                value = payMethod,
-                onValueChange = { payMethod = it },
-                label = { Text("付款方式（选填）") },
-                placeholder = { Text("例如：微信自动扣费 / 支付宝免密 / Apple ID") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.editorTrialTitle, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = strings.editorTrialDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(checked = isTrial, onCheckedChange = { isTrial = it })
+                }
 
-            OutlinedTextField(
-                value = cancelPath,
-                onValueChange = { cancelPath = it },
-                label = { Text("取消路径说明（强烈建议填写，紧急报告直接展示）") },
-                placeholder = { Text("例如：微信 -> 我 -> 服务 -> 钱包 -> 支付设置 -> 自动续费") },
-                minLines = 2,
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth()
-            )
+                Spacer(modifier = Modifier.height(14.dp))
 
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("备注（选填）") },
-                minLines = 2,
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth()
-            )
+                OutlinedTextField(
+                    value = payMethod,
+                    onValueChange = { payMethod = it },
+                    label = { Text(strings.editorPayMethodLabel) },
+                    placeholder = { Text(strings.editorPayMethodPlaceholder) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            if (existing != null) {
-                Column {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = cancelPath,
+                    onValueChange = { cancelPath = it },
+                    label = { Text(strings.editorCancelPathLabel) },
+                    placeholder = { Text(strings.editorCancelPathPlaceholder) },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(strings.editorNoteLabel) },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (existing != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "订阅状态",
+                        text = strings.editorStatusLabel,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (st in SubscriptionStatus.entries) {
                             FilterChip(
                                 selected = status == st,
                                 onClick = { status = st },
-                                label = { Text(st.label) }
+                                label = { Text(strings.statusLabel(st)) }
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Button(
                 onClick = ::validateAndSave,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(52.dp)
             ) {
-                Text(if (existing == null) "保存并开启提醒喵" else "保存修改")
+                Text(
+                    text = if (existing == null) strings.editorSubmitNewBtn else strings.editorSubmitEditBtn,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             Spacer(modifier = Modifier.height(28.dp))
@@ -716,10 +793,10 @@ fun SubscriptionEditorScreen(
                         }
                         showStartDatePicker = false
                     }
-                ) { Text("确定并换算") }
+                ) { Text(strings.editorConfirmAndCalc) }
             },
             dismissButton = {
-                TextButton(onClick = { showStartDatePicker = false }) { Text("取消") }
+                TextButton(onClick = { showStartDatePicker = false }) { Text(strings.cancel) }
             }
         ) {
             DatePicker(state = pickerState)
@@ -747,10 +824,10 @@ fun SubscriptionEditorScreen(
                         }
                         showDueDatePicker = false
                     }
-                ) { Text("确定") }
+                ) { Text(strings.confirm) }
             },
             dismissButton = {
-                TextButton(onClick = { showDueDatePicker = false }) { Text("取消") }
+                TextButton(onClick = { showDueDatePicker = false }) { Text(strings.cancel) }
             }
         ) {
             DatePicker(state = pickerState)
@@ -781,10 +858,10 @@ fun SubscriptionEditorScreen(
                         }
                         showTrialDatePicker = false
                     }
-                ) { Text("确定") }
+                ) { Text(strings.confirm) }
             },
             dismissButton = {
-                TextButton(onClick = { showTrialDatePicker = false }) { Text("取消") }
+                TextButton(onClick = { showTrialDatePicker = false }) { Text(strings.cancel) }
             }
         ) {
             DatePicker(state = pickerState)
@@ -794,8 +871,8 @@ fun SubscriptionEditorScreen(
     if (showDeleteConfirm && existing != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("确认删除订阅？") },
-            text = { Text("删除「${existing.name}」后将无法恢复，对应提醒也会立即取消喵。") },
+            title = { Text(strings.editorDeleteDialogTitle) },
+            text = { Text(strings.editorDeleteDialogBody(existing.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -805,11 +882,40 @@ fun SubscriptionEditorScreen(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
-                ) { Text("确认删除") }
+                ) {
+                    Text(strings.delete)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text(strings.cancel)
+                }
             }
         )
+    }
+}
+
+@Composable
+private fun EditorGroupCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            content()
+        }
     }
 }

@@ -31,18 +31,20 @@ data class AndroidOemProfile(
 
 object AndroidOemResolver {
 
-    fun currentDevice(): AndroidOemProfile = resolve(
+    fun currentDevice(language: ResolvedLanguage = ResolvedLanguage.ZH): AndroidOemProfile = resolve(
         manufacturer = Build.MANUFACTURER ?: "",
         brand = Build.BRAND ?: "",
         model = Build.MODEL ?: "",
-        androidRelease = Build.VERSION.RELEASE ?: ""
+        androidRelease = Build.VERSION.RELEASE ?: "",
+        language = language
     )
 
     fun resolve(
         manufacturer: String,
         brand: String,
         model: String,
-        androidRelease: String
+        androidRelease: String,
+        language: ResolvedLanguage = ResolvedLanguage.ZH
     ): AndroidOemProfile {
         val mfgLower = manufacturer.trim().lowercase()
         val brandLower = brand.trim().lowercase()
@@ -67,8 +69,9 @@ object AndroidOemResolver {
                 AndroidOemFamily.GENERIC
         }
 
+        val isEn = language == ResolvedLanguage.EN
         val displayBrandPrefix = brand.trim().ifBlank { manufacturer.trim().ifBlank { "Android" } }
-        val cleanModel = model.trim().ifBlank { "智能手机" }
+        val cleanModel = model.trim().ifBlank { if (isEn) "Smartphone" else "智能手机" }
         val modelWithBrand = if (
             cleanModel.lowercase().startsWith(displayBrandPrefix.lowercase()) ||
             (mfgLower.isNotBlank() && cleanModel.lowercase().startsWith(mfgLower))
@@ -79,6 +82,10 @@ object AndroidOemResolver {
         }
         val osSuffix = if (androidRelease.isNotBlank()) "Android ${androidRelease.trim()}" else "Android"
         val deviceSummary = "$modelWithBrand · $osSuffix"
+
+        if (isEn) {
+            return resolveEnglishProfile(family, deviceSummary)
+        }
 
         return when (family) {
             AndroidOemFamily.XIAOMI -> AndroidOemProfile(
@@ -209,5 +216,138 @@ object AndroidOemResolver {
                 recentTaskLockGuide = "如系统多任务界面支持卡片加锁（长按应用图标或下拉卡片出现 🔒），建议锁定「守财喵」以获得最高提醒可靠性喵！"
             )
         }
+    }
+
+    private fun resolveEnglishProfile(
+        family: AndroidOemFamily,
+        deviceSummary: String
+    ): AndroidOemProfile = when (family) {
+        AndroidOemFamily.XIAOMI -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "Xiaomi / Redmi (HyperOS · MIUI)",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected Xiaomi / Redmi device. HyperOS / MIUI restricts background alarms strictly — complete the 6 checks below so PennyCat alerts on time with accurate launcher badges, meow!",
+            batteryDescription = "First allow ignoring battery optimizations, then set PennyCat's Battery Saver policy to 'No restrictions' so reminders are never killed when the screen is off.",
+            batterySecondaryButtonLabel = "Step 2: Open Battery Saver (select 'No restrictions')",
+            autostartTitle = "Enable Background Autostart",
+            autostartDescription = "Required to restore alarms and ongoing reminders after reboot or RAM cleanup (if not opened directly, enable Autostart under App Info -> Battery / Permissions).",
+            autostartButtonLabel = "Open Autostart Manager",
+            autostartConfirmLabel = "I have enabled Autostart in system settings",
+            badgeGuideDescription = "Enable 'App icon badges' in notification settings, and verify 'Number' style under Settings -> Notifications & status bar -> App icon badges.",
+            recentTaskLockTitle = "Lock PennyCat in Recent Apps",
+            recentTaskLockGuide = "Swipe up and hold to open Recents -> long-press or pull down the PennyCat card -> tap the Lock icon 🔒 so 'Clear All' won't stop reminders!"
+        )
+
+        AndroidOemFamily.HUAWEI -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "Huawei (HarmonyOS · EMUI)",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected Huawei device. Switch PennyCat to manual management in App Launch and enable all three background toggles for reliable alerts and numeric badges, meow!",
+            batteryDescription = "Allow PennyCat to ignore battery optimizations so screen-off Doze won't delay renewal alarms.",
+            batterySecondaryButtonLabel = "Open Battery Optimization Whitelist",
+            autostartTitle = "Set App Launch to 'Manage manually' (all 3 toggles ON)",
+            autostartDescription = "Open System Manager -> App Launch -> find PennyCat, turn off Manage automatically, and enable 'Auto-launch', 'Secondary launch', and 'Run in background'.",
+            autostartButtonLabel = "Open Huawei App Launch",
+            autostartConfirmLabel = "I switched to manual launch with all 3 toggles ON",
+            badgeGuideDescription = "Pinch/long-press home screen -> Home settings -> App icon badges -> select 'Numbers' and enable PennyCat.",
+            recentTaskLockTitle = "Pull Down Card to Lock in Recents",
+            recentTaskLockGuide = "Open Recents -> pull down the PennyCat card until a small Lock icon 🔒 appears at the top!"
+        )
+
+        AndroidOemFamily.HONOR -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "HONOR (MagicOS)",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected HONOR MagicOS device. Switch App Launch to manual management with Auto-launch & Run in background enabled for punctual alerts and numeric badges, meow!",
+            batteryDescription = "Allow PennyCat to ignore battery optimizations to prevent deep sleep delays.",
+            batterySecondaryButtonLabel = "Open Battery Optimization Settings",
+            autostartTitle = "Set App Launch to 'Manage manually'",
+            autostartDescription = "Go to System Manager / Settings -> Apps -> App Launch -> switch PennyCat to manual and enable 'Auto-launch' & 'Run in background'.",
+            autostartButtonLabel = "Open HONOR App Launch",
+            autostartConfirmLabel = "I enabled manual launch & background running",
+            badgeGuideDescription = "Under Settings -> Notifications & status bar -> App icon badges -> Badge display mode, choose 'Numbers' and enable PennyCat.",
+            recentTaskLockTitle = "Pull Down Card to Lock in Recents",
+            recentTaskLockGuide = "Swipe up and hold for Recents -> pull down the PennyCat card until the Lock icon 🔒 appears."
+        )
+
+        AndroidOemFamily.OPPO -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "OPPO / OnePlus / realme (ColorOS)",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected ColorOS-family device (OPPO / OnePlus / realme). Enable Auto-launch and Allow background activity so renewal alerts and badges stay reliable, meow!",
+            batteryDescription = "Allow ignoring battery optimizations and enable 'Allow background activity' under Battery usage.",
+            batterySecondaryButtonLabel = "Open Battery & Power Management",
+            autostartTitle = "Enable 'Auto-launch' & 'Allow background activity'",
+            autostartDescription = "Go to App Info -> Battery usage (or Phone Manager -> Auto-launch) and turn on both 'Auto-launch' and 'Allow background activity'.",
+            autostartButtonLabel = "Open Auto-launch / Battery Usage",
+            autostartConfirmLabel = "I enabled Auto-launch & background activity",
+            badgeGuideDescription = "Go to Settings -> Notifications & status bar -> App icon badges, choose 'Number', and enable badges for PennyCat.",
+            recentTaskLockTitle = "Tap 'Lock' in Recent Apps Menu",
+            recentTaskLockGuide = "Open Recents -> tap the '⋮' menu at the top-right of the PennyCat card -> select 'Lock'!"
+        )
+
+        AndroidOemFamily.VIVO -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "vivo / iQOO (OriginOS)",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected vivo / iQOO device. Enable Autostart and allow High background power usage in OriginOS so reminders never miss a beat, meow!",
+            batteryDescription = "Allow ignoring battery optimizations and permit background power usage in system battery settings.",
+            batterySecondaryButtonLabel = "Open Background Power Settings",
+            autostartTitle = "Enable 'Autostart' & 'High background power usage'",
+            autostartDescription = "1) Enable 'Autostart' in App Permissions; 2) Under Settings -> Battery -> Background power consumption, allow PennyCat to run unrestricted.",
+            autostartButtonLabel = "Open Autostart / Permissions",
+            autostartConfirmLabel = "I enabled Autostart & background power",
+            badgeGuideDescription = "Go to Settings -> Notifications & status bar -> Home screen app icon badge, select 'Number', and enable PennyCat.",
+            recentTaskLockTitle = "Lock Card in Recent Tasks",
+            recentTaskLockGuide = "Open Recents -> tap the app header/arrow above PennyCat -> choose 'Lock' to protect it from RAM boost!"
+        )
+
+        AndroidOemFamily.SAMSUNG -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "Samsung (One UI)",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected Samsung One UI device. Set Battery to 'Unrestricted' and keep PennyCat out of Deep sleeping apps for reliable alerts and numeric badges, meow!",
+            batteryDescription = "Allow ignoring battery optimizations and select 'Unrestricted' under App Info -> Battery.",
+            batterySecondaryButtonLabel = "Open Battery Optimization Settings",
+            autostartTitle = "Exclude from 'Deep sleeping apps' & set Unrestricted",
+            autostartDescription = "Under Settings -> Battery -> Background usage limits -> Never auto sleeping apps, add PennyCat so One UI never freezes scheduled reminders.",
+            autostartButtonLabel = "Open Battery & Device Care / App Info",
+            autostartConfirmLabel = "Battery is set to Unrestricted & Never sleeping",
+            badgeGuideDescription = "Go to Settings -> Notifications -> Advanced settings -> App icon badges, enable it and choose 'Number'.",
+            recentTaskLockTitle = "Select 'Keep open' in Recent Apps",
+            recentTaskLockGuide = "Open Recents -> tap the round PennyCat icon above the card -> tap 'Keep open' to pin it in background!"
+        )
+
+        AndroidOemFamily.MEIZU -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "Meizu (Flyme)",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected Meizu Flyme device. Allow background running and autostart in Phone Manager to receive renewal alerts on time, meow!",
+            batteryDescription = "Allow ignoring battery optimizations so standby sleep won't clear scheduled alarms.",
+            batterySecondaryButtonLabel = "Open Battery Optimization List",
+            autostartTitle = "Allow Background Running / Autostart",
+            autostartDescription = "Open Phone Manager -> Permissions -> Background management and set PennyCat to 'Allow running in background'.",
+            autostartButtonLabel = "Open Meizu Background Manager",
+            autostartConfirmLabel = "I allowed running in background",
+            badgeGuideDescription = "Enable app icon badges in both Home launcher settings and PennyCat notification settings.",
+            recentTaskLockTitle = "Pull Down to Lock in Recents",
+            recentTaskLockGuide = "Open Recents -> pull down or long-press the PennyCat card to lock it against memory cleanup."
+        )
+
+        AndroidOemFamily.GENERIC -> AndroidOemProfile(
+            family = family,
+            brandDisplayName = "Standard Android Device",
+            deviceSummary = deviceSummary,
+            healthCheckSummaryHint = "Detected Android device. Grant Notifications, Exact Alarms, and Unrestricted Battery in order so PennyCat guards every subscription due date, meow!",
+            batteryDescription = "Allow ignoring battery optimizations and select 'Unrestricted' under App Info -> App battery usage to prevent Doze delays.",
+            batterySecondaryButtonLabel = "Open System Battery Optimization",
+            autostartTitle = "Allow Background Usage & Disable Unused App Hibernation",
+            autostartDescription = "In App Info, enable background activity / autostart (if available) and turn off 'Pause app activity if unused'.",
+            autostartButtonLabel = "Open App Info",
+            autostartConfirmLabel = "I enabled background usage & disabled hibernation",
+            badgeGuideDescription = "Enable Notification dots / App icon badges in both Launcher settings and PennyCat notification settings.",
+            recentTaskLockTitle = "Avoid Force-Stopping PennyCat",
+            recentTaskLockGuide = "If your Recents screen supports card locking (long-press app icon or pull down card for 🔒), lock PennyCat for maximum reliability!"
+        )
     }
 }

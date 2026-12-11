@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,7 +45,25 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            ShoucaimiaoTheme(themeMode = uiState.settings.themeMode) {
+            ShoucaimiaoTheme(
+                themeMode = uiState.settings.themeMode,
+                themePalette = uiState.settings.themePalette,
+                appLanguage = uiState.settings.appLanguage,
+                onDarkThemeChanged = { isDark ->
+                    val barStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    }
+                    enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle
+                    )
+                }
+            ) {
                 ShoucaimiaoNavApp(
                     viewModel = viewModel,
                     openUrgentReportSignal = openUrgentSignal,

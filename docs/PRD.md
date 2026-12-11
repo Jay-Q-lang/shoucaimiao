@@ -1,10 +1,10 @@
 # 「守财喵」（订阅管家）产品需求文档（PRD）
 
 ## 1. 产品概述
-- **产品名称**：守财喵（订阅管家）
+- **产品名称**：守财喵 / **PennyCat**（个人订阅管家）
 - **产品定位**：纯粹、离线优先、高可靠性的个人订阅续费防扣款提醒工具
 - **目标设备与系统**：全安卓主流品牌手机通用适配（小米/红米 HyperOS、华为 HarmonyOS、荣耀 MagicOS、OPPO/一加/真我 ColorOS、vivo/iQOO OriginOS、三星 One UI、魅族 Flyme 及原生 Android），支持 Android 8.0+（`minSdk 26`，`targetSdk 35`）
-- **界面语言与视觉**：全中文界面，Material 3 设计规范，原生支持浅色/深色模式
+- **界面语言与视觉**：支持**简体中文 / English / 跟随系统**毫秒级热切换；采用极简高级克制风 Material 3 设计，内置 3 套低饱和主题色（极简黛蓝 / 招财暖橘 / 薄荷青）并原生支持浅色与 OLED 深色模式
 
 ## 2. 技术约束（第一阶段 v0.1.0）
 - **开发架构**：Kotlin + Jetpack Compose + Material 3，清晰分层（`data` / `domain` / `notification` / `ui`）

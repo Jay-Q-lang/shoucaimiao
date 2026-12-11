@@ -10,7 +10,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.shoucaimiao.app.data.remote.ExchangeRateJsonParser
+import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
+import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -23,11 +25,19 @@ enum class ThemeMode(val label: String) {
     DARK("深色模式")
 }
 
+enum class ThemePalette {
+    SLATE_INDIGO,
+    LUCKY_AMBER,
+    MINT_SAGE
+}
+
 data class AppSettings(
     val reminderHour: Int = 9,
     val reminderMinute: Int = 0,
     val dailySummaryEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themePalette: ThemePalette = ThemePalette.SLATE_INDIGO,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val autostartConfirmed: Boolean = false,
     val badgeConfirmed: Boolean = false,
     val recentTaskLockConfirmed: Boolean = false,
@@ -39,6 +49,8 @@ data class AppSettings(
 ) {
     val formattedReminderTime: String
         get() = "%02d:%02d".format(reminderHour, reminderMinute)
+
+    fun resolvedLanguage(): ResolvedLanguage = appLanguage.resolveEffective()
 }
 
 class SettingsDataStore(private val context: Context) {
@@ -48,6 +60,8 @@ class SettingsDataStore(private val context: Context) {
         val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         val DAILY_SUMMARY_ENABLED = booleanPreferencesKey("daily_summary_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PALETTE = stringPreferencesKey("theme_palette")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val AUTOSTART_CONFIRMED = booleanPreferencesKey("autostart_confirmed")
         val BADGE_CONFIRMED = booleanPreferencesKey("badge_confirmed")
         val RECENT_TASK_LOCK_CONFIRMED = booleanPreferencesKey("recent_task_lock_confirmed")
@@ -62,6 +76,10 @@ class SettingsDataStore(private val context: Context) {
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
         val theme = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
+        val paletteStr = prefs[Keys.THEME_PALETTE] ?: ThemePalette.SLATE_INDIGO.name
+        val palette = runCatching { ThemePalette.valueOf(paletteStr) }.getOrDefault(ThemePalette.SLATE_INDIGO)
+        val langStr = prefs[Keys.APP_LANGUAGE] ?: AppLanguage.SYSTEM.name
+        val appLang = runCatching { AppLanguage.valueOf(langStr) }.getOrDefault(AppLanguage.SYSTEM)
         val ratesJson = prefs[Keys.EXCHANGE_RATES_JSON] ?: ""
         val ratesUpdatedMs = prefs[Keys.EXCHANGE_RATES_UPDATED_MS] ?: 0L
         val ratesSource = prefs[Keys.EXCHANGE_RATES_SOURCE]
@@ -76,6 +94,8 @@ class SettingsDataStore(private val context: Context) {
             reminderMinute = (prefs[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
             dailySummaryEnabled = prefs[Keys.DAILY_SUMMARY_ENABLED] ?: false,
             themeMode = theme,
+            themePalette = palette,
+            appLanguage = appLang,
             autostartConfirmed = prefs[Keys.AUTOSTART_CONFIRMED] ?: false,
             badgeConfirmed = prefs[Keys.BADGE_CONFIRMED] ?: false,
             recentTaskLockConfirmed = prefs[Keys.RECENT_TASK_LOCK_CONFIRMED] ?: false,
@@ -104,6 +124,18 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setThemePalette(palette: ThemePalette) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.THEME_PALETTE] = palette.name
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = language.name
         }
     }
 
