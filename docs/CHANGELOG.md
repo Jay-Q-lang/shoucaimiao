@@ -1,6 +1,23 @@
 # 更新日志（CHANGELOG）
 
-本文件记录「守财喵」每个版本的主要变更，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
+本文件记录「守财喵 / PennyCat」每个版本的主要变更，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
+
+## [0.1.3] - 2026-12-11
+### 新增与升级（Added & Changed）
+- **原创「渐变蓝金色小铃铛猫娘（PennyCat）」全套视觉与图标重制**：
+  - 基于 5 张 `2048×2048` 2K 原创母图重构全套品牌视觉：全新自适应桌面图标（`ic_launcher_foreground/background` 精准落入 Android 66dp 安全圆）与应用内圆形头像（`img_cat_avatar`）。
+  - 100% 原创姿势贴纸插画：首页空账本采用「怀抱闪亮大金币守护坐姿」贴纸（`img_cat_empty_ledger`），紧急报告安全页采用「眯眼笑举发光星盾招手」贴纸（`img_cat_safe_guard`），均采用高精度距离变换统一暖奶油色模切贴纸白边，完美兼容浅色与 OLED 深色背景。
+  - 新增「感叹号豆豆眼斜角探头」反应贴纸（`img_cat_urgent_peek`），在存在 3 天内待处理/逾期扣款时于首页概览卡预警条与紧急报告顶部探头提醒。
+  - 底部导航栏换装 4 枚纯透明抠图渐变蓝猫娘表情小图标（微笑+金屋、豆豆眼+`!`、眯眼笑+饼图、慵懒半眯+齿轮），配合选中态主题色胶囊与轻量弹簧缩放动效；订阅卡片左侧新增 10 枚手写纯矢量极简分类线框图标（`ic_cat_*.xml`）。
+- **极简高级克制风 UI 重构（Style B）与 3 套主题色一键切换**：
+  - 升级中立通透浅色画布（`#F4F5F7` + 纯白 `0.75dp` 细描边卡片）与 OLED 深色画布（`#0E0F12` + `#1A1C21` 卡片），金额与倒计时全面启用等宽数字（`fontFeatureSettings = "tnum"`），并修复强制深/浅主题下 `enableEdgeToEdge` 系统状态栏与导航栏图标反色同步。
+  - 设置页新增 **3 套低饱和主题色板** 实时切换（带双色圆点预览）：**极简黛蓝（Slate Indigo，默认）**、**招财暖橘（Lucky Amber）**、**薄荷青（Mint Sage）**。
+  - 首页升级极简月度概览 Hero 卡与瘦身订阅卡片；统计页升级带 3° 分段间隙、入场缓动动画与中心月均总额的极简甜甜圈图；编辑页重构为三段式圆角分组卡片。
+- **全链路中英双语零闪烁热切换（`守财喵` / `PennyCat`）**：
+  - 确定英文品牌名 **`PennyCat`**（提供 `res/values-en/strings.xml` 桌面名称适配），设置页支持 `跟随系统 / 简体中文 / English` 0ms 无重启热切换。
+  - 采用编译期强类型 `AppStrings`（`ZhStrings` / `EnStrings`）+ `LocalConfiguration` 局部 Locale 同步（驱动 Material 3 日历/时间选择器同步切换中英文表头），覆盖全部 6 大页面、Toast、11 种货币名称、汇率来源、8 大安卓厂商体检文案及后台猫猫语气常驻通知与通知渠道名称。
+  - 预设分类保持数据库规范中文键无损兼容（`Room version = 2`），同时支持英文预设分类名双向自动归并，杜绝切换语言导致分类分裂。
+- **单元测试扩充**：新增 `AppLanguageAndCategoryI18nTest`、`AppStringsTest`（含反射级英文零中文字符泄漏校验）及双语通知/双语多品牌体检单测，全套测试扩充至 **12 个测试套件共 57 项 JUnit 单元测试**并全部通过。
 
 ## [0.1.2] - 2026-12-10
 ### 新增与升级（Added & Changed）
