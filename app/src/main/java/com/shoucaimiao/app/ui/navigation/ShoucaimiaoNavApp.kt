@@ -1,24 +1,31 @@
 package com.shoucaimiao.app.ui.navigation
 
 import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -30,13 +37,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.shoucaimiao.app.R
-import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.MainViewModel
 import com.shoucaimiao.app.ui.editor.SubscriptionEditorScreen
 import com.shoucaimiao.app.ui.home.HomeScreen
+import com.shoucaimiao.app.ui.i18n.LocalAppStrings
 import com.shoucaimiao.app.ui.settings.HealthCheckScreen
 import com.shoucaimiao.app.ui.settings.SettingsScreen
 import com.shoucaimiao.app.ui.stats.StatsScreen
+import com.shoucaimiao.app.ui.theme.LocalAlertColors
 import com.shoucaimiao.app.ui.urgent.UrgentReportScreen
 
 object AppRoutes {
@@ -66,6 +74,8 @@ fun ShoucaimiaoNavApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val toastMsg by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val strings = LocalAppStrings.current
+    val alerts = LocalAlertColors.current
     val context = LocalContext.current
     val navController = rememberNavController()
 
@@ -104,7 +114,14 @@ fun ShoucaimiaoNavApp(
         }
     }
 
+    val navItemColors = NavigationBarItemDefaults.colors(
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar) {
                 val homeSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.HOME } == true
@@ -112,67 +129,101 @@ fun ShoucaimiaoNavApp(
                 val statsSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.STATS } == true
                 val settingsSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.SETTINGS } == true
 
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = homeSelected,
-                        onClick = { navigateTopLevel(AppRoutes.HOME) },
-                        icon = {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_anime_nav_home),
-                                contentDescription = "首页",
-                                alpha = if (homeSelected) 1f else 0.65f,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        },
-                        label = { Text("首页") }
+                Column {
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
                     )
-                    NavigationBarItem(
-                        selected = urgentSelected,
-                        onClick = { navigateTopLevel(AppRoutes.URGENT) },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (pendingCount > 0) {
-                                        Badge { Text(pendingCount.toString()) }
-                                    }
-                                }
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_anime_nav_urgent),
-                                    contentDescription = "紧急报告",
-                                    alpha = if (urgentSelected) 1f else 0.65f,
-                                    modifier = Modifier.size(28.dp)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        NavigationBarItem(
+                            selected = homeSelected,
+                            onClick = { navigateTopLevel(AppRoutes.HOME) },
+                            colors = navItemColors,
+                            icon = {
+                                PennyCatNavIcon(
+                                    resId = R.drawable.ic_anime_nav_home,
+                                    contentDescription = strings.navHome,
+                                    selected = homeSelected
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navHome,
+                                    fontWeight = if (homeSelected) FontWeight.SemiBold else FontWeight.Normal
                                 )
                             }
-                        },
-                        label = { Text("紧急报告") }
-                    )
-                    NavigationBarItem(
-                        selected = statsSelected,
-                        onClick = { navigateTopLevel(AppRoutes.STATS) },
-                        icon = {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_anime_nav_stats),
-                                contentDescription = "统计",
-                                alpha = if (statsSelected) 1f else 0.65f,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        },
-                        label = { Text("统计") }
-                    )
-                    NavigationBarItem(
-                        selected = settingsSelected,
-                        onClick = { navigateTopLevel(AppRoutes.SETTINGS) },
-                        icon = {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_anime_nav_settings),
-                                contentDescription = "设置",
-                                alpha = if (settingsSelected) 1f else 0.65f,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        },
-                        label = { Text("设置") }
-                    )
+                        )
+                        NavigationBarItem(
+                            selected = urgentSelected,
+                            onClick = { navigateTopLevel(AppRoutes.URGENT) },
+                            colors = navItemColors,
+                            icon = {
+                                BadgedBox(
+                                    badge = {
+                                        if (pendingCount > 0) {
+                                            Badge(
+                                                containerColor = alerts.urgentText,
+                                                contentColor = MaterialTheme.colorScheme.surface
+                                            ) {
+                                                Text(pendingCount.toString())
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    PennyCatNavIcon(
+                                        resId = R.drawable.ic_anime_nav_urgent,
+                                        contentDescription = strings.navUrgent,
+                                        selected = urgentSelected
+                                    )
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navUrgent,
+                                    fontWeight = if (urgentSelected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        )
+                        NavigationBarItem(
+                            selected = statsSelected,
+                            onClick = { navigateTopLevel(AppRoutes.STATS) },
+                            colors = navItemColors,
+                            icon = {
+                                PennyCatNavIcon(
+                                    resId = R.drawable.ic_anime_nav_stats,
+                                    contentDescription = strings.navStats,
+                                    selected = statsSelected
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navStats,
+                                    fontWeight = if (statsSelected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        )
+                        NavigationBarItem(
+                            selected = settingsSelected,
+                            onClick = { navigateTopLevel(AppRoutes.SETTINGS) },
+                            colors = navItemColors,
+                            icon = {
+                                PennyCatNavIcon(
+                                    resId = R.drawable.ic_anime_nav_settings,
+                                    contentDescription = strings.navSettings,
+                                    selected = settingsSelected
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navSettings,
+                                    fontWeight = if (settingsSelected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -216,6 +267,8 @@ fun ShoucaimiaoNavApp(
                     onUpdateReminderTime = viewModel::updateReminderTime,
                     onSetDailySummaryEnabled = viewModel::setDailySummaryEnabled,
                     onSetThemeMode = viewModel::setThemeMode,
+                    onSetThemePalette = viewModel::setThemePalette,
+                    onSetAppLanguage = viewModel::setAppLanguage,
                     onRefreshExchangeRates = viewModel::refreshExchangeRatesNow,
                     onImportSubscriptions = viewModel::replaceOrMergeImportedSubscriptions,
                     onShowMessage = viewModel::showMessage
@@ -283,4 +336,28 @@ fun ShoucaimiaoNavApp(
             }
         }
     }
+}
+
+@Composable
+private fun PennyCatNavIcon(
+    @DrawableRes resId: Int,
+    contentDescription: String,
+    selected: Boolean
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1.0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "navCatScale"
+    )
+    Image(
+        painter = painterResource(id = resId),
+        contentDescription = contentDescription,
+        alpha = if (selected) 1f else 0.62f,
+        modifier = Modifier
+            .size(29.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+    )
 }

@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +52,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.shoucaimiao.app.domain.model.AndroidOemResolver
 import com.shoucaimiao.app.ui.MainUiState
+import com.shoucaimiao.app.ui.i18n.LocalAppStrings
 import com.shoucaimiao.app.ui.theme.LocalAlertColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,9 +65,12 @@ fun HealthCheckScreen(
     onSetRecentTaskLockConfirmed: (Boolean) -> Unit,
     onSendTestNotification: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val oemProfile = remember { AndroidOemResolver.currentDevice() }
+    val oemProfile = remember(strings.language) {
+        AndroidOemResolver.currentDevice(strings.language)
+    }
 
     var notifGranted by remember {
         mutableStateOf(OemSettingsNavigator.isNotificationGranted(context))
@@ -83,7 +88,6 @@ fun HealthCheckScreen(
         batteryIgnored = OemSettingsNavigator.isIgnoringBatteryOptimizations(context)
     }
 
-    // 从系统设置页返回本页时自动重新检测前 3 项状态
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -113,12 +117,16 @@ fun HealthCheckScreen(
     ).count { it }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("🩺 通知与保活体检", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                title = { Text(strings.healthTitle, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 }
             )
@@ -134,49 +142,50 @@ fun HealthCheckScreen(
             item(key = "summary_card") {
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                        containerColor = MaterialTheme.colorScheme.surface
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
                         ) {
                             Text(
-                                text = "📱 ${oemProfile.deviceSummary} · ${oemProfile.brandDisplayName}",
+                                text = "${oemProfile.deviceSummary} · ${oemProfile.brandDisplayName}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "体检进度：已完成 $passedCount / 6 项",
+                            text = strings.healthProgressTitle(passedCount, 6),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = oemProfile.healthCheckSummaryHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            // 1. 通知权限
             item(key = "step_1_notif") {
                 HealthStepCard(
                     stepNumber = 1,
-                    title = "通知权限（POST_NOTIFICATIONS）",
-                    description = "允许守财喵发送到期提醒通知。点击前往开启「允许通知」「横幅/悬浮通知」与「锁屏通知」。",
+                    title = strings.healthStep1Title,
+                    description = strings.healthStep1Desc,
                     isPassed = notifGranted,
-                    actionText = if (notifGranted) "已开启（点击查看通知设置）" else "点击开启通知权限",
+                    actionText = if (notifGranted) strings.healthStep1ActionPassed else strings.healthStep1ActionPending,
                     onClick = {
                         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -187,39 +196,36 @@ fun HealthCheckScreen(
                 )
             }
 
-            // 2. 精准闹钟权限
             item(key = "step_2_alarm") {
                 HealthStepCard(
                     stepNumber = 2,
-                    title = "精准闹钟权限（SCHEDULE_EXACT_ALARM）",
-                    description = "Android 12+ 默认可能关闭新装应用的「闹钟和提醒」权限，必须开启才能在 09:00 / 20:00 准点响铃。",
+                    title = strings.healthStep2Title,
+                    description = strings.healthStep2Desc,
                     isPassed = exactAlarmGranted,
-                    actionText = if (exactAlarmGranted) "已授权精准闹钟" else "点击前往开启「闹钟和提醒」",
+                    actionText = if (exactAlarmGranted) strings.healthStep2ActionPassed else strings.healthStep2ActionPending,
                     onClick = {
                         OemSettingsNavigator.openExactAlarmSettings(context)
                     }
                 )
             }
 
-            // 3. 忽略电池优化 / 省电策略无限制
             item(key = "step_3_battery") {
                 HealthStepCard(
                     stepNumber = 3,
-                    title = "忽略电池优化 & 电池后台设为「无限制」",
+                    title = strings.healthStep3Title,
                     description = oemProfile.batteryDescription,
                     isPassed = batteryIgnored,
-                    actionText = if (batteryIgnored) "已加入电池白名单" else "第1步：点击申请忽略电池优化",
+                    actionText = if (batteryIgnored) strings.healthStep3ActionPassed else strings.healthStep3ActionPending,
                     onClick = {
                         OemSettingsNavigator.requestIgnoreBatteryOptimizations(context)
                     },
                     secondaryActionText = oemProfile.batterySecondaryButtonLabel,
                     onSecondaryClick = {
-                        OemSettingsNavigator.openOemBatterySaverSettings(context)
+                        OemSettingsNavigator.openOemBatterySaverSettings(context, strings.language)
                     }
                 )
             }
 
-            // 4. 自启动 / 应用启动管理（按手机厂商自动适配）
             item(key = "step_4_autostart") {
                 HealthStepCard(
                     stepNumber = 4,
@@ -236,28 +242,26 @@ fun HealthCheckScreen(
                 )
             }
 
-            // 5. 桌面图标角标开关
             item(key = "step_5_badge") {
                 HealthStepCard(
                     stepNumber = 5,
-                    title = "桌面图标数字角标开关",
+                    title = strings.healthStep5Title,
                     description = oemProfile.badgeGuideDescription,
                     isPassed = uiState.settings.badgeConfirmed,
-                    actionText = "打开通知与角标设置",
+                    actionText = strings.healthStep5PrimaryBtn,
                     onClick = {
                         OemSettingsNavigator.openNotificationSettings(context)
                     },
-                    secondaryActionText = "打开核心提醒渠道（检查悬浮与角标）",
+                    secondaryActionText = strings.healthStep5SecondaryBtn,
                     onSecondaryClick = {
-                        OemSettingsNavigator.openUrgentChannelSettings(context)
+                        OemSettingsNavigator.openUrgentChannelSettings(context, strings.language)
                     },
                     manualConfirmChecked = uiState.settings.badgeConfirmed,
-                    manualConfirmLabel = "我已开启「桌面图标角标」",
+                    manualConfirmLabel = strings.healthStep5ConfirmLabel,
                     onManualConfirmChange = onSetBadgeConfirmed
                 )
             }
 
-            // 6. 最近任务锁定提示
             item(key = "step_6_lock") {
                 HealthStepCard(
                     stepNumber = 6,
@@ -267,27 +271,26 @@ fun HealthCheckScreen(
                     actionText = null,
                     onClick = null,
                     manualConfirmChecked = uiState.settings.recentTaskLockConfirmed,
-                    manualConfirmLabel = "我已在最近任务中锁定守财喵 🔒",
+                    manualConfirmLabel = strings.healthStep6ConfirmLabel,
                     onManualConfirmChange = onSetRecentTaskLockConfirmed
                 )
             }
 
-            // 7. 发送测试通知按钮
             item(key = "step_7_test_btn") {
                 Spacer(modifier = Modifier.height(4.dp))
                 Button(
                     onClick = onSendTestNotification,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp),
-                    shape = RoundedCornerShape(14.dp)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Icon(Icons.Default.Notifications, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "发送测试通知（测试弹窗与桌面角标）",
+                        text = strings.healthSendTestBtn,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
                 Spacer(modifier = Modifier.height(24.dp))
@@ -318,15 +321,17 @@ private fun HealthStepCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
-            width = 1.dp,
+            width = 0.75.dp,
             color = if (isPassed) {
-                alerts.safeGreen.copy(alpha = 0.5f)
+                alerts.safeGreen.copy(alpha = 0.45f)
             } else {
-                alerts.urgentBorder.copy(alpha = 0.7f)
+                MaterialTheme.colorScheme.outlineVariant
             }
-        )
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -337,18 +342,18 @@ private fun HealthStepCard(
                 Text(
                     text = "$stepNumber. $title",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = statusColor.copy(alpha = 0.15f)
+                    color = statusColor.copy(alpha = 0.14f)
                 ) {
                     Text(
                         text = statusSymbol,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         color = statusColor,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                     )

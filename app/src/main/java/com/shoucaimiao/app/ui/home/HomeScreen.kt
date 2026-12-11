@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +44,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,12 +70,14 @@ import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.R
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
 import com.shoucaimiao.app.domain.model.CurrencyCatalog
-import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
 import com.shoucaimiao.app.ui.MainUiState
+import com.shoucaimiao.app.ui.components.CategoryIconBadge
+import com.shoucaimiao.app.ui.i18n.LocalAppStrings
 import com.shoucaimiao.app.ui.theme.LocalAlertColors
+import com.shoucaimiao.app.ui.theme.TABULAR_NUMS
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -93,6 +98,7 @@ fun HomeScreen(
     onConfirmAutoRenewed: (Long) -> Unit,
     onReactivate: (Subscription) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var selectedStatus by rememberSaveable { mutableStateOf(STATUS_ACTIVE) }
     var selectedCategory by rememberSaveable { mutableStateOf("") }
     var categoryDrawerExpanded by rememberSaveable { mutableStateOf(false) }
@@ -127,35 +133,28 @@ fun HomeScreen(
         }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
                             painter = painterResource(id = R.drawable.img_cat_avatar),
-                            contentDescription = "守财喵头像",
+                            contentDescription = strings.appName,
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
+                                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "守财喵",
+                            text = strings.appName,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = "月均 ¥${uiState.stats.monthlyAverageYuan.toPlainString()}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
                     }
                 }
             )
@@ -163,8 +162,11 @@ fun HomeScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAddClick,
-                icon = { Icon(Icons.Default.Add, contentDescription = "新增订阅") },
-                text = { Text("新增订阅") }
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(16.dp),
+                icon = { Icon(Icons.Default.Add, contentDescription = strings.homeAddSubscription) },
+                text = { Text(strings.homeAddSubscription, fontWeight = FontWeight.SemiBold) }
             )
         }
     ) { innerPadding ->
@@ -172,17 +174,18 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (uiState.pendingSubscriptions.isNotEmpty()) {
-                item(key = "urgent_banner") {
-                    UrgentTopBanner(
-                        pendingCount = uiState.pendingSubscriptions.size,
-                        totalYuan = uiState.pendingTotalYuan.toPlainString(),
-                        onClick = onOpenUrgentReport
-                    )
-                }
+            item(key = "hero_summary_card") {
+                HomeMonthlyHeroCard(
+                    monthlyAverageYuan = uiState.stats.monthlyAverageYuan.toPlainString(),
+                    activeCount = uiState.stats.activeCount,
+                    next30DaysYuan = uiState.stats.next30DaysYuan.toPlainString(),
+                    pendingCount = uiState.pendingSubscriptions.size,
+                    pendingTotalYuan = uiState.pendingTotalYuan.toPlainString(),
+                    onOpenUrgentReport = onOpenUrgentReport
+                )
             }
 
             item(key = "filter_drawer_section") {
@@ -207,18 +210,18 @@ fun HomeScreen(
                             FilterChip(
                                 selected = selectedStatus == STATUS_ACTIVE,
                                 onClick = { selectedStatus = STATUS_ACTIVE },
-                                label = { Text("生效中 ($activeCount)") }
+                                label = { Text(strings.filterActive(activeCount)) }
                             )
                             FilterChip(
                                 selected = selectedStatus == STATUS_ALL,
                                 onClick = { selectedStatus = STATUS_ALL },
-                                label = { Text("全部 (${uiState.allSubscriptions.size})") }
+                                label = { Text(strings.filterAll(uiState.allSubscriptions.size)) }
                             )
                             if (inactiveCount > 0 || selectedStatus == STATUS_INACTIVE) {
                                 FilterChip(
                                     selected = selectedStatus == STATUS_INACTIVE,
                                     onClick = { selectedStatus = STATUS_INACTIVE },
-                                    label = { Text("已停用 ($inactiveCount)") }
+                                    label = { Text(strings.filterInactive(inactiveCount)) }
                                 )
                             }
                         }
@@ -231,12 +234,12 @@ fun HomeScreen(
                             label = {
                                 Text(
                                     text = if (selectedCategory.isNotEmpty()) {
-                                        selectedCategory
+                                        strings.categoryLabel(selectedCategory)
                                     } else {
-                                        "分类"
+                                        strings.categoryButtonDefault
                                     },
                                     fontWeight = if (selectedCategory.isNotEmpty()) {
-                                        FontWeight.Bold
+                                        FontWeight.SemiBold
                                     } else {
                                         FontWeight.Normal
                                     }
@@ -249,14 +252,13 @@ fun HomeScreen(
                                     } else {
                                         Icons.Default.KeyboardArrowDown
                                     },
-                                    contentDescription = if (categoryDrawerExpanded) "收起分类抽屉" else "展开分类抽屉",
+                                    contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         )
                     }
 
-                    // 折叠状态下若选了具体分类，展示一个轻量快捷取消筛选条
                     if (!categoryDrawerExpanded && selectedCategory.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(
@@ -265,7 +267,10 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "当前分类筛选：$selectedCategory（共 ${filteredList.size} 项）",
+                                text = strings.categoryActiveBanner(
+                                    strings.categoryLabel(selectedCategory),
+                                    filteredList.size
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -275,16 +280,15 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     Icons.Default.Close,
-                                    contentDescription = "清除分类筛选",
+                                    contentDescription = strings.clear,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
-                                Text("显示全部分类", style = MaterialTheme.typography.labelMedium)
+                                Text(strings.showAllCategories, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
 
-                    // 可折叠分类抽屉卡片面板
                     AnimatedVisibility(
                         visible = categoryDrawerExpanded,
                         enter = expandVertically() + fadeIn(),
@@ -294,20 +298,21 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 8.dp),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                containerColor = MaterialTheme.colorScheme.surface
                             ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
+                            Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "按订阅分类筛选（点击即选并自动收起）",
+                                        text = strings.categoryDrawerTitle,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -320,7 +325,7 @@ fun HomeScreen(
                                             },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                         ) {
-                                            Text("重置全部")
+                                            Text(strings.resetAll)
                                         }
                                     }
                                 }
@@ -335,11 +340,12 @@ fun HomeScreen(
                                             selectedCategory = ""
                                             categoryDrawerExpanded = false
                                         },
-                                        label = { Text("全部分类 (${statusFilteredBase.size})") }
+                                        label = { Text(strings.allCategoriesChip(statusFilteredBase.size)) }
                                     )
                                     for (cat in allCategories) {
                                         val cnt = categoryCounts[cat] ?: 0
-                                        val labelText = if (cnt > 0) "$cat ($cnt)" else cat
+                                        val displayCat = strings.categoryLabel(cat)
+                                        val labelText = if (cnt > 0) "$displayCat ($cnt)" else displayCat
                                         val isCatSelected = selectedCategory == cat
                                         FilterChip(
                                             selected = isCatSelected,
@@ -361,7 +367,9 @@ fun HomeScreen(
                 item(key = "empty_state") {
                     EmptyHomeState(
                         statusFilter = selectedStatus,
-                        selectedCategory = selectedCategory.takeIf { it.isNotEmpty() },
+                        selectedCategoryLabel = selectedCategory
+                            .takeIf { it.isNotEmpty() }
+                            ?.let(strings::categoryLabel),
                         onClearCategory = { selectedCategory = "" },
                         onAddClick = onAddClick
                     )
@@ -388,50 +396,125 @@ fun HomeScreen(
 }
 
 @Composable
-private fun UrgentTopBanner(
+private fun HomeMonthlyHeroCard(
+    monthlyAverageYuan: String,
+    activeCount: Int,
+    next30DaysYuan: String,
     pendingCount: Int,
-    totalYuan: String,
-    onClick: () -> Unit
+    pendingTotalYuan: String,
+    onOpenUrgentReport: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val alerts = LocalAlertColors.current
+
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = alerts.urgentBg),
-        border = BorderStroke(1.5.dp, alerts.urgentBorder),
-        shape = RoundedCornerShape(16.dp)
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
             ) {
-                Icon(
-                    imageVector = Icons.Default.Notifications,
-                    contentDescription = null,
-                    tint = alerts.urgentText,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "有 $pendingCount 项订阅在 3 天内待处理喵！",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = strings.homeHeroMonthlyLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "¥$monthlyAverageYuan",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontFeatureSettings = TABULAR_NUMS
+                        ),
                         fontWeight = FontWeight.Bold,
-                        color = alerts.urgentText
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "预计涉及 ¥$totalYuan · 点此打开紧急报告一键处理 →",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = alerts.urgentText
-                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = strings.homeHeroActiveLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = strings.homeHeroActiveValue(activeCount),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = strings.homeHeroNext30Label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "¥$next30DaysYuan",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            if (pendingCount > 0) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenUrgentReport),
+                    shape = RoundedCornerShape(14.dp),
+                    color = alerts.urgentBg,
+                    border = BorderStroke(0.75.dp, alerts.urgentBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_cat_urgent_peek),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.homeUrgentPeekTitle(pendingCount),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = alerts.urgentText
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = strings.homeUrgentPeekSubtitle(pendingTotalYuan),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = TABULAR_NUMS
+                                ),
+                                color = alerts.urgentText.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -450,98 +533,123 @@ fun SubscriptionCard(
     onConfirmAutoRenewed: () -> Unit,
     onReactivate: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val alerts = LocalAlertColors.current
     val days = DueWindowEvaluator.daysUntilDue(subscription, today)
     val isPending = DueWindowEvaluator.isPending(subscription, today)
-    val isCritical = subscription.status == SubscriptionStatus.ACTIVE && days <= 1L
-    val isWarning = subscription.status == SubscriptionStatus.ACTIVE && days in 2L..3L
+    val isActive = subscription.status == SubscriptionStatus.ACTIVE
+    val isCritical = isActive && days <= 1L
+    val isWarning = isActive && days in 2L..3L
 
     val containerColor = when {
         isCritical -> alerts.urgentBg
         isWarning -> alerts.warningBg
-        subscription.status != SubscriptionStatus.ACTIVE ->
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        !isActive -> MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
         else -> MaterialTheme.colorScheme.surface
     }
 
     val borderStroke = when {
-        isCritical -> BorderStroke(2.dp, alerts.urgentBorder)
-        isWarning -> BorderStroke(1.5.dp, alerts.warningBorder)
-        subscription.pendingConfirm -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        isCritical -> BorderStroke(1.25.dp, alerts.urgentBorder)
+        isWarning -> BorderStroke(1.dp, alerts.warningBorder)
+        subscription.pendingConfirm && isActive -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+        else -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
+
+    val iconTint = when {
+        isCritical -> alerts.urgentText
+        isWarning -> alerts.warningText
+        !isActive -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.primary
+    }
+
+    val iconContainer = when {
+        isCritical -> alerts.urgentBorder.copy(alpha = 0.25f)
+        isWarning -> alerts.warningBorder.copy(alpha = 0.25f)
+        !isActive -> MaterialTheme.colorScheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
     }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = borderStroke,
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isPending) 3.dp else 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
+                CategoryIconBadge(
+                    category = subscription.category,
+                    tint = iconTint,
+                    containerColor = iconContainer
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = subscription.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (!isActive) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    val categoryText = strings.categoryLabel(subscription.category)
+                    val renewText = if (subscription.autoRenew) strings.autoRenewBadge else strings.manualRenewBadge
+                    Text(
+                        text = "$categoryText · $renewText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        TagPill(
-                            text = subscription.category.ifBlank { "其他" },
-                            bgColor = MaterialTheme.colorScheme.secondaryContainer,
-                            textColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        TagPill(
-                            text = if (subscription.autoRenew) "自动续费" else "手动续费",
-                            bgColor = if (subscription.autoRenew) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            textColor = if (subscription.autoRenew) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+
+                    val hasStatusBadges = subscription.isTrial ||
+                        (subscription.pendingConfirm && isActive) ||
+                        !isActive
+                    if (hasStatusBadges) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (subscription.isTrial) {
+                                TagPill(
+                                    text = strings.freeTrialBadge,
+                                    bgColor = alerts.urgentBorder.copy(alpha = 0.22f),
+                                    textColor = alerts.urgentText
+                                )
                             }
-                        )
-                        if (subscription.isTrial) {
-                            TagPill(
-                                text = "免费试用",
-                                bgColor = alerts.urgentBorder.copy(alpha = 0.2f),
-                                textColor = alerts.urgentText
-                            )
-                        }
-                        if (subscription.pendingConfirm) {
-                            TagPill(
-                                text = "待确认扣款",
-                                bgColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                textColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                        if (subscription.status != SubscriptionStatus.ACTIVE) {
-                            TagPill(
-                                text = subscription.status.label,
-                                bgColor = MaterialTheme.colorScheme.surfaceVariant,
-                                textColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (subscription.pendingConfirm && isActive) {
+                                TagPill(
+                                    text = strings.pendingConfirmBadge,
+                                    bgColor = MaterialTheme.colorScheme.primaryContainer,
+                                    textColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            if (!isActive) {
+                                TagPill(
+                                    text = strings.statusLabel(subscription.status),
+                                    bgColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Column(horizontalAlignment = Alignment.End) {
                     val originalPrice = CurrencyCatalog.formatOriginalPrice(
@@ -554,23 +662,23 @@ fun SubscriptionCard(
                     )
                     Text(
                         text = originalPrice,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFeatureSettings = TABULAR_NUMS
+                        ),
+                        fontWeight = FontWeight.Bold,
                         color = if (isCritical) alerts.urgentText else MaterialTheme.colorScheme.onSurface
                     )
                     if (approxCny != null) {
                         Text(
                             text = approxCny,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.50f)
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f)
                         )
                     }
-                    val cycleDesc = when (subscription.cycleType) {
-                        CycleType.CUSTOM_DAYS -> "每${subscription.customCycleDays ?: 30}天"
-                        else -> subscription.cycleType.label
-                    }
                     Text(
-                        text = cycleDesc,
+                        text = strings.cycleLabel(subscription.cycleType, subscription.customCycleDays),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -578,36 +686,43 @@ fun SubscriptionCard(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val dateLabel = if (subscription.isTrial) "试用截止" else "下次扣款"
+                val datePrefix = if (subscription.isTrial) strings.trialEndsPrefix else strings.nextDuePrefix
                 Text(
-                    text = "$dateLabel：${subscription.effectiveDueDate.format(DATE_FMT)}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "$datePrefix · ${subscription.effectiveDueDate.format(DATE_FMT)}",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = TABULAR_NUMS
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                if (subscription.status == SubscriptionStatus.ACTIVE) {
-                    val badgeText = formatDaysCountdown(days, subscription.autoRenew)
-                    val badgeColor = when {
-                        days <= 1L -> alerts.urgentText
-                        days <= 3L -> alerts.warningText
-                        else -> MaterialTheme.colorScheme.primary
+                if (isActive) {
+                    val badgeText = strings.formatDaysCountdown(days, subscription.autoRenew)
+                    val (pillBg, pillText) = when {
+                        days <= 1L -> alerts.urgentBorder.copy(alpha = 0.25f) to alerts.urgentText
+                        days <= 3L -> alerts.warningBorder.copy(alpha = 0.25f) to alerts.warningText
+                        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f) to
+                            MaterialTheme.colorScheme.onSecondaryContainer
                     }
-                    Text(
+                    TagPill(
                         text = badgeText,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeColor
+                        bgColor = pillBg,
+                        textColor = pillText
                     )
                 }
             }
 
-            if (subscription.pendingConfirm && subscription.status == SubscriptionStatus.ACTIVE) {
+            if (subscription.pendingConfirm && isActive) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -624,30 +739,30 @@ fun SubscriptionCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "已过上期扣款日并自动顺延，请核对是否已真实扣款喵：",
+                                text = strings.pendingConfirmPrompt,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(
                                 onClick = onConfirmAutoRenewed,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("确认已扣款", style = MaterialTheme.typography.labelMedium)
+                                Text(strings.confirmChargedBtn, style = MaterialTheme.typography.labelMedium)
                             }
                             OutlinedButton(
                                 onClick = onMarkCancelled,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("其实已取消", style = MaterialTheme.typography.labelMedium)
+                                Text(strings.actuallyCancelledBtn, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -666,7 +781,7 @@ fun SubscriptionCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text("已取消", style = MaterialTheme.typography.labelMedium)
+                        Text(strings.markCancelledShortBtn, style = MaterialTheme.typography.labelMedium)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     FilledTonalButton(
@@ -678,17 +793,17 @@ fun SubscriptionCard(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text("已续费（顺延下期）", style = MaterialTheme.typography.labelMedium)
+                        Text(strings.markRenewedAdvanceBtn, style = MaterialTheme.typography.labelMedium)
                     }
                 }
-            } else if (subscription.status != SubscriptionStatus.ACTIVE) {
+            } else if (!isActive) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onReactivate) {
-                        Text("重新启用订阅")
+                        Text(strings.reactivateBtn)
                     }
                 }
             }
@@ -699,18 +814,21 @@ fun SubscriptionCard(
 @Composable
 private fun TagPill(
     text: String,
-    bgColor: androidx.compose.ui.graphics.Color,
-    textColor: androidx.compose.ui.graphics.Color
+    bgColor: Color,
+    textColor: Color
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(7.dp),
         color = bgColor
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFeatureSettings = TABULAR_NUMS
+            ),
+            fontWeight = FontWeight.Medium,
             color = textColor,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
         )
     }
 }
@@ -718,62 +836,55 @@ private fun TagPill(
 @Composable
 private fun EmptyHomeState(
     statusFilter: String,
-    selectedCategory: String?,
+    selectedCategoryLabel: String?,
     onClearCategory: () -> Unit,
     onAddClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 40.dp),
+            .padding(vertical = 36.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Image(
                 painter = painterResource(id = R.drawable.img_cat_empty_ledger),
-                contentDescription = "守财喵空账本",
-                modifier = Modifier.size(148.dp)
+                contentDescription = strings.appName,
+                modifier = Modifier.size(164.dp)
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = when {
-                    selectedCategory != null -> "「$selectedCategory」分类下还没有订阅喵～"
-                    statusFilter == STATUS_INACTIVE -> "还没有已取消或暂停的订阅喵～"
-                    else -> "还没有记录任何订阅喵～"
+                    selectedCategoryLabel != null -> strings.emptyCategoryTitle(selectedCategoryLabel)
+                    statusFilter == STATUS_INACTIVE -> strings.emptyInactiveTitle
+                    else -> strings.emptyLedgerTitle
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "把会员、手机号保号、AI或云服务记进来，到期前3天本喵准时提醒主人！",
+                text = strings.emptyLedgerSubtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp)
             )
             Spacer(modifier = Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (selectedCategory != null) {
+                if (selectedCategoryLabel != null) {
                     AssistChip(
                         onClick = onClearCategory,
-                        label = { Text("显示全部分类") }
+                        label = { Text(strings.showAllCategories) }
                     )
                 }
                 if (statusFilter != STATUS_INACTIVE) {
                     AssistChip(
                         onClick = onAddClick,
-                        label = { Text("+ 记一笔订阅") }
+                        label = { Text(strings.emptyAddChip) }
                     )
                 }
             }
         }
     }
-}
-
-fun formatDaysCountdown(days: Long, autoRenew: Boolean): String = when {
-    days < 0L -> "⚠️ 已逾期 ${-days} 天"
-    days == 0L -> if (autoRenew) "🔥 今天扣款！" else "🔥 今天到期！"
-    days == 1L -> if (autoRenew) "⏰ 明天扣款" else "⏰ 明天到期"
-    days == 2L -> "⏳ 后天（剩 2 天）"
-    days == 3L -> "⏳ 剩 3 天"
-    else -> "还有 $days 天"
 }

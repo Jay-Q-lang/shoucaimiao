@@ -4,8 +4,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -34,11 +38,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,9 +63,14 @@ import com.shoucaimiao.app.BuildConfig
 import com.shoucaimiao.app.R
 import com.shoucaimiao.app.data.backup.BackupManager
 import com.shoucaimiao.app.data.preferences.ThemeMode
+import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.model.AndroidOemResolver
+import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.ui.MainUiState
+import com.shoucaimiao.app.ui.i18n.LocalAppStrings
+import com.shoucaimiao.app.ui.theme.TABULAR_NUMS
+import com.shoucaimiao.app.ui.theme.paletteSwatchColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,18 +90,27 @@ fun SettingsScreen(
     onUpdateReminderTime: (Int, Int) -> Unit,
     onSetDailySummaryEnabled: (Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
+    onSetThemePalette: (ThemePalette) -> Unit,
+    onSetAppLanguage: (AppLanguage) -> Unit,
     onRefreshExchangeRates: () -> Unit,
     onImportSubscriptions: (List<Subscription>, Boolean) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val oemProfile = remember { AndroidOemResolver.currentDevice() }
+    val oemProfile = remember(strings.language) {
+        AndroidOemResolver.currentDevice(strings.language)
+    }
+    val isDark = when (uiState.settings.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
 
     var showTimePicker by remember { mutableStateOf(false) }
     var pendingImportedList by remember { mutableStateOf<List<Subscription>?>(null) }
 
-    // 导出 JSON 备份文件选择器
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -101,19 +121,22 @@ fun SettingsScreen(
                         val json = BackupManager.exportToJson(uiState.allSubscriptions)
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(json.toByteArray(Charsets.UTF_8))
-                        } ?: error("无法写入所选文件")
+                        } ?: error("Output stream unavailable")
                     }
                 }
                 if (result.isSuccess) {
-                    onShowMessage("成功导出 ${uiState.allSubscriptions.size} 条订阅到 JSON 备份喵！")
+                    onShowMessage(strings.toastExportSuccess(uiState.allSubscriptions.size))
                 } else {
-                    onShowMessage("导出失败：${result.exceptionOrNull()?.message ?: "未知错误"}")
+                    onShowMessage(
+                        strings.toastExportFailed(
+                            result.exceptionOrNull()?.message ?: "IO error"
+                        )
+                    )
                 }
             }
         }
     }
 
-    // 导入 JSON 备份文件选择器
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -123,26 +146,30 @@ fun SettingsScreen(
                     runCatching {
                         val text = context.contentResolver.openInputStream(uri)?.use { input ->
                             input.bufferedReader(Charsets.UTF_8).readText()
-                        } ?: error("无法读取所选备份文件")
+                        } ?: error("Input stream unavailable")
                         BackupManager.importFromJson(text).getOrThrow()
                     }
                 }
                 parsed.onSuccess { list ->
                     if (list.isEmpty()) {
-                        onShowMessage("备份文件中没有任何订阅记录喵")
+                        onShowMessage(strings.toastImportEmpty)
                     } else {
                         pendingImportedList = list
                     }
                 }.onFailure { e ->
-                    onShowMessage("备份文件解析失败：${e.message ?: "格式不正确"}")
+                    onShowMessage(strings.toastImportFailed(e.message ?: "Invalid JSON"))
                 }
             }
         }
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Image(
@@ -152,7 +179,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "设置",
+                            text = strings.settingsTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -166,19 +193,20 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. 通知体检醒目入口（全安卓品牌自动识别）
+            // 1. Health Check Entry
             item(key = "health_check_entry") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(onClick = onOpenHealthCheck),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                     ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -189,265 +217,319 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "🩺 通知、后台保活与桌面角标体检",
+                                text = strings.settingsHealthEntryTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "当前设备：${oemProfile.deviceSummary}（${oemProfile.brandDisplayName}）· 一键检测并直达系统设置",
+                                text = strings.settingsHealthEntrySubtitle(
+                                    oemProfile.deviceSummary,
+                                    oemProfile.brandDisplayName
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
                         }
                         Icon(
                             Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "进入通知体检",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
             }
 
-            // 2. 提醒时间与方式
-            item(key = "reminder_section") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "提醒策略",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("每日固定提醒时间", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "提前 3 天进入提醒窗口；最后一天与当天 20:00 自动加急提醒，试用期额外增加 12:30 午间提醒",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            FilledTonalButton(onClick = { showTimePicker = true }) {
-                                Text(
-                                    text = uiState.settings.formattedReminderTime,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+            // 2. Appearance & 3 Theme Palettes
+            item(key = "appearance_and_palette") {
+                SettingsGroupCard {
+                    Text(
+                        text = strings.settingsAppearanceTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = strings.settingsThemeModeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (mode in ThemeMode.entries) {
+                            FilterChip(
+                                selected = uiState.settings.themeMode == mode,
+                                onClick = { onSetThemeMode(mode) },
+                                label = { Text(strings.themeModeOptionLabel(mode)) }
+                            )
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider()
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("额外发送每日紧急报告汇总通知", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "建议保持关闭以确保桌面数字角标严格等于待处理订阅条数（点击任意单条订阅通知正文同样直达紧急报告页）",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = uiState.settings.dailySummaryEnabled,
-                                onCheckedChange = onSetDailySummaryEnabled
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = strings.settingsPaletteLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (palette in ThemePalette.entries) {
+                            val (primarySwatch, containerSwatch) = paletteSwatchColors(palette, isDark)
+                            val selected = uiState.settings.themePalette == palette
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSetThemePalette(palette) },
+                                leadingIcon = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(primarySwatch)
+                                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(containerSwatch)
+                                                .border(0.5.dp, primarySwatch.copy(alpha = 0.5f), CircleShape)
+                                        )
+                                    }
+                                },
+                                label = { Text(strings.themePaletteOptionLabel(palette)) }
                             )
                         }
                     }
                 }
             }
 
-            // 3. 多币种与实时汇率卡片
+            // 3. Language / 语言 Hot-Switcher
+            item(key = "language_section") {
+                SettingsGroupCard {
+                    Text(
+                        text = strings.settingsLanguageTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (lang in AppLanguage.entries) {
+                            FilterChip(
+                                selected = uiState.settings.appLanguage == lang,
+                                onClick = { onSetAppLanguage(lang) },
+                                label = { Text(strings.appLanguageOptionLabel(lang)) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Reminder Schedule
+            item(key = "reminder_section") {
+                SettingsGroupCard {
+                    Text(
+                        text = strings.settingsReminderTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.settingsDailyTimeTitle, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = strings.settingsDailyTimeDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        FilledTonalButton(onClick = { showTimePicker = true }) {
+                            Text(
+                                text = uiState.settings.formattedReminderTime,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFeatureSettings = TABULAR_NUMS
+                                ),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.settingsDailySummaryTitle, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = strings.settingsDailySummaryDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Switch(
+                            checked = uiState.settings.dailySummaryEnabled,
+                            onCheckedChange = onSetDailySummaryEnabled
+                        )
+                    }
+                }
+            }
+
+            // 5. Currencies & Live Exchange Rates
             item(key = "exchange_rate_section") {
                 val rateTable = uiState.settings.exchangeRateTable
                 val updatedMs = uiState.settings.exchangeRatesUpdatedAtMs
+                val localizedSource = strings.localizeRateSource(rateTable.source)
                 val updatedLabel = if (updatedMs > 0L) {
                     val timeStr = Instant.ofEpochMilli(updatedMs)
                         .atZone(ZoneId.systemDefault())
                         .format(RATE_TIME_FMT)
-                    "${rateTable.source} · 更新于 $timeStr"
+                    strings.settingsRatesUpdated(localizedSource, timeStr)
                 } else {
-                    "${rateTable.source} · 联网后可刷新最新汇率"
+                    strings.settingsRatesOffline(localizedSource)
                 }
                 val previewCodes = listOf("HKD", "USD", "JPY", "EUR", "GBP", "TWD")
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "多币种与实时汇率",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = updatedLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            FilledTonalButton(
-                                onClick = onRefreshExchangeRates,
-                                enabled = !uiState.isRefreshingRates
-                            ) {
-                                Text(if (uiState.isRefreshingRates) "刷新中..." else "刷新汇率")
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            for (code in previewCodes) {
-                                val r = rateTable.rateToCny(code)
-                                    .setScale(4, RoundingMode.HALF_UP)
-                                    .stripTrailingZeros()
-                                    .toPlainString()
-                                Card(
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                    ),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(
-                                        text = "1 $code ≈ ¥$r",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. 外观深色模式
-            item(key = "theme_section") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "界面外观",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (mode in ThemeMode.entries) {
-                                FilterChip(
-                                    selected = uiState.settings.themeMode == mode,
-                                    onClick = { onSetThemeMode(mode) },
-                                    label = { Text(mode.label) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. 离线数据备份与恢复（JSON）
-            item(key = "backup_section") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "离线数据备份（换手机不丢数据）",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "通过系统原生文件选择器导出或导入标准 JSON 文件，全程离线无云端传输（当前共 ${uiState.allSubscriptions.size} 条记录）。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    val dateTag = LocalDate.now()
-                                        .format(DateTimeFormatter.BASIC_ISO_DATE)
-                                    exportLauncher.launch("守财喵备份_$dateTag.json")
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("导出 JSON")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    importLauncher.launch(arrayOf("application/json", "*/*"))
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("导入 JSON")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 6. 第二阶段预留位与版本信息
-            item(key = "phase2_and_about") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                    )
-                ) {
+                SettingsGroupCard {
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_cat_avatar),
-                            contentDescription = "守财喵",
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "守财喵 v${BuildConfig.VERSION_NAME} · 全安卓通用版",
+                                text = strings.settingsRatesTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = updatedLabel,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFeatureSettings = TABULAR_NUMS
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = onRefreshExchangeRates,
+                            enabled = !uiState.isRefreshingRates
+                        ) {
+                            Text(
+                                if (uiState.isRefreshingRates) strings.refreshingText else strings.refreshRatesBtn
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (code in previewCodes) {
+                            val r = rateTable.rateToCny(code)
+                                .setScale(4, RoundingMode.HALF_UP)
+                                .stripTrailingZeros()
+                                .toPlainString()
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "1 $code ≈ ¥$r",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFeatureSettings = TABULAR_NUMS
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Offline JSON Backup
+            item(key = "backup_section") {
+                SettingsGroupCard {
+                    Text(
+                        text = strings.settingsBackupTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = strings.settingsBackupDesc(uiState.allSubscriptions.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                val dateTag = LocalDate.now()
+                                    .format(DateTimeFormatter.BASIC_ISO_DATE)
+                                exportLauncher.launch("${strings.settingsBackupFilePrefix}_$dateTag.json")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.settingsExportBtn)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                importLauncher.launch(arrayOf("application/json", "*/*"))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.settingsImportBtn)
+                        }
+                    }
+                }
+            }
+
+            // 7. About PennyCat
+            item(key = "about_section") {
+                SettingsGroupCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_cat_avatar),
+                            contentDescription = strings.appName,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.settingsAboutTitle(BuildConfig.VERSION_NAME),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "所有订阅数据 100% 本地存储（仅拉取公开汇率），已自动适配主流安卓机型。后续版本将陆续推出「🔒 加密图文备忘录」与「v0.2 AI 智能管家」喵～",
+                                text = strings.settingsAboutDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -467,7 +549,7 @@ fun SettingsScreen(
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("选择每日提醒时间") },
+            title = { Text(strings.settingsTimePickerTitle) },
             text = {
                 TimePicker(state = pickerState)
             },
@@ -477,10 +559,10 @@ fun SettingsScreen(
                         onUpdateReminderTime(pickerState.hour, pickerState.minute)
                         showTimePicker = false
                     }
-                ) { Text("保存") }
+                ) { Text(strings.save) }
             },
             dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("取消") }
+                TextButton(onClick = { showTimePicker = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -489,22 +571,20 @@ fun SettingsScreen(
         val list = pendingImportedList!!
         AlertDialog(
             onDismissRequest = { pendingImportedList = null },
-            title = { Text("发现 ${list.size} 条备份订阅") },
-            text = {
-                Text("请选择导入方式喵：\n• 合并追加：保留现有订阅，追加备份中的记录\n• 覆盖替换：清空当前全部数据，完全恢复为备份文件内容")
-            },
+            title = { Text(strings.settingsImportDialogTitle(list.size)) },
+            text = { Text(strings.settingsImportDialogBody) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         pendingImportedList = null
                         onImportSubscriptions(list, false)
                     }
-                ) { Text("合并追加") }
+                ) { Text(strings.settingsImportMergeBtn) }
             },
             dismissButton = {
                 Row {
                     TextButton(onClick = { pendingImportedList = null }) {
-                        Text("取消")
+                        Text(strings.cancel)
                     }
                     TextButton(
                         onClick = {
@@ -512,10 +592,28 @@ fun SettingsScreen(
                             onImportSubscriptions(list, true)
                         }
                     ) {
-                        Text("覆盖替换", color = MaterialTheme.colorScheme.error)
+                        Text(strings.settingsImportOverwriteBtn, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            content = content
         )
     }
 }
