@@ -16,7 +16,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.shoucaimiao.app.R
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
+import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -77,9 +79,10 @@ class HyperOsBadgeManager(private val context: Context) {
         now: Instant = Instant.now(),
         showDailySummary: Boolean = false,
         forceAlert: Boolean = false,
-        rateTable: ExchangeRateTable = ExchangeRateTable()
+        rateTable: ExchangeRateTable = ExchangeRateTable(),
+        language: ResolvedLanguage = AppLanguage.SYSTEM.resolveEffective()
     ) {
-        NotificationChannelHelper.ensureChannelsCreated(context)
+        NotificationChannelHelper.ensureChannelsCreated(context, language)
         if (!hasNotificationPermission()) return
 
         val systemManager =
@@ -101,7 +104,7 @@ class HyperOsBadgeManager(private val context: Context) {
 
         // 为每个待处理订阅发送/刷新恰好 1 条独立常驻通知
         for (sub in notifiableSubs) {
-            postSingleSubscriptionNotification(systemManager, sub, today, forceAlert, rateTable)
+            postSingleSubscriptionNotification(systemManager, sub, today, forceAlert, rateTable, language)
         }
 
         // 同步各品牌桌面启动器数字角标（华为/荣耀/vivo/OPPO/三星等）
@@ -109,7 +112,7 @@ class HyperOsBadgeManager(private val context: Context) {
 
         // 每日紧急报告汇总通知（仅在用户开启且有待处理项时发送，使用关闭角标渠道）
         if (showDailySummary && notifiableSubs.isNotEmpty()) {
-            postDailySummaryNotification(systemManager, notifiableSubs, forceAlert, rateTable)
+            postDailySummaryNotification(systemManager, notifiableSubs, forceAlert, rateTable, language)
         } else {
             systemManager.cancel(SUMMARY_NOTIF_ID)
         }
@@ -121,9 +124,12 @@ class HyperOsBadgeManager(private val context: Context) {
         systemManager.cancel(notificationIdFor(subscriptionId))
     }
 
-    fun sendTestNotification(): Boolean {
-        NotificationChannelHelper.ensureChannelsCreated(context)
+    fun sendTestNotification(
+        language: ResolvedLanguage = AppLanguage.SYSTEM.resolveEffective()
+    ): Boolean {
+        NotificationChannelHelper.ensureChannelsCreated(context, language)
         if (!hasNotificationPermission()) return false
+        val isEn = language == ResolvedLanguage.EN
 
         val systemManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -144,11 +150,23 @@ class HyperOsBadgeManager(private val context: Context) {
         )
             .setSmallIcon(R.drawable.ic_cat_notification)
             .setLargeIcon(catAvatarBitmap)
-            .setContentTitle("🐱 守财喵通知体检成功喵！")
-            .setContentText("主人，横幅悬浮、提醒铃声与桌面数字角标都准备就绪啦～")
+            .setContentTitle(
+                if (isEn) "🐱 PennyCat Alert Check Passed!" else "🐱 守财喵通知体检成功喵！"
+            )
+            .setContentText(
+                if (isEn) {
+                    "Heads-up banner, sound, and home screen numeric badge are ready~"
+                } else {
+                    "主人，横幅悬浮、提醒铃声与桌面数字角标都准备就绪啦～"
+                }
+            )
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "主人，如果你看到了这条通知，说明通知权限正常喵！现在可以退回桌面看看「守财喵」图标右上角有没有出现角标，测完点下方按钮即可清除～"
+                    if (isEn) {
+                        "Meow! Seeing this notification means permissions work properly. Return to your home screen to check the numeric badge on PennyCat, then tap below to clear~"
+                    } else {
+                        "主人，如果你看到了这条通知，说明通知权限正常喵！现在可以退回桌面看看「守财喵」图标右上角有没有出现角标，测完点下方按钮即可清除～"
+                    }
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -157,7 +175,7 @@ class HyperOsBadgeManager(private val context: Context) {
             .setNumber(1)
             .setAutoCancel(true)
             .setContentIntent(openIntent)
-            .addAction(0, "收到喵（清除测试）", dismissIntent)
+            .addAction(0, if (isEn) "Got it, meow (Clear)" else "收到喵（清除测试）", dismissIntent)
             .build()
 
         applyMiuiMessageCountIfSupported(notification, 1)
@@ -184,10 +202,12 @@ class HyperOsBadgeManager(private val context: Context) {
         subscription: Subscription,
         today: LocalDate,
         forceAlert: Boolean,
-        rateTable: ExchangeRateTable
+        rateTable: ExchangeRateTable,
+        language: ResolvedLanguage
     ) {
         val notifId = notificationIdFor(subscription.id)
-        val copy = CatCopywriter.buildCopy(subscription, today, rateTable)
+        val copy = CatCopywriter.buildCopy(subscription, today, rateTable, language)
+        val isEn = language == ResolvedLanguage.EN
         val openPendingIntent = buildOpenUrgentReportPendingIntent(requestCode = notifId)
 
         val renewedIntent = buildActionPendingIntent(
@@ -223,9 +243,9 @@ class HyperOsBadgeManager(private val context: Context) {
             .setOnlyAlertOnce(!forceAlert)
             .setNumber(1)
             .setContentIntent(openPendingIntent)
-            .addAction(0, "已续费", renewedIntent)
-            .addAction(0, "已取消", cancelledIntent)
-            .addAction(0, "稍后提醒", snoozeIntent)
+            .addAction(0, if (isEn) "Renewed" else "已续费", renewedIntent)
+            .addAction(0, if (isEn) "Cancelled" else "已取消", cancelledIntent)
+            .addAction(0, if (isEn) "Snooze" else "稍后提醒", snoozeIntent)
             .build()
 
         notification.flags =
@@ -239,8 +259,10 @@ class HyperOsBadgeManager(private val context: Context) {
         systemManager: NotificationManager,
         pendingSubs: List<Subscription>,
         forceAlert: Boolean,
-        rateTable: ExchangeRateTable
+        rateTable: ExchangeRateTable,
+        language: ResolvedLanguage
     ) {
+        val isEn = language == ResolvedLanguage.EN
         val totalYuan = pendingSubs
             .fold(BigDecimal.ZERO) { acc, sub ->
                 acc.add(rateTable.convertCentsToCnyExact(sub.priceCents, sub.currency))
@@ -255,8 +277,20 @@ class HyperOsBadgeManager(private val context: Context) {
         )
             .setSmallIcon(R.drawable.ic_cat_notification)
             .setLargeIcon(catAvatarBitmap)
-            .setContentTitle("🐾 守财喵紧急报告：${pendingSubs.size} 项订阅待处理")
-            .setContentText("这几天预计将扣款 ¥$totalYuan 喵，点开查看取消路径并一键处理～")
+            .setContentTitle(
+                if (isEn) {
+                    "🐾 PennyCat Urgent Report: ${pendingSubs.size} due soon"
+                } else {
+                    "🐾 守财喵紧急报告：${pendingSubs.size} 项订阅待处理"
+                }
+            )
+            .setContentText(
+                if (isEn) {
+                    "Est. total ¥$totalYuan due soon — tap to review cancel paths~"
+                } else {
+                    "这几天预计将扣款 ¥$totalYuan 喵，点开查看取消路径并一键处理～"
+                }
+            )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setNumber(0)

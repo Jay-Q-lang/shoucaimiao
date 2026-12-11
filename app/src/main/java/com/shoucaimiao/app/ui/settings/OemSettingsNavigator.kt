@@ -14,6 +14,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.shoucaimiao.app.domain.model.AndroidOemFamily
 import com.shoucaimiao.app.domain.model.AndroidOemResolver
+import com.shoucaimiao.app.domain.model.AppLanguage
+import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.notification.NotificationChannelHelper
 
 /**
@@ -54,8 +56,11 @@ object OemSettingsNavigator {
         launchWithFallback(context, intent)
     }
 
-    fun openUrgentChannelSettings(context: Context) {
-        NotificationChannelHelper.ensureChannelsCreated(context)
+    fun openUrgentChannelSettings(
+        context: Context,
+        language: ResolvedLanguage = AppLanguage.SYSTEM.resolveEffective()
+    ) {
+        NotificationChannelHelper.ensureChannelsCreated(context, language)
         val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             putExtra(
@@ -88,8 +93,12 @@ object OemSettingsNavigator {
         }
     }
 
-    fun openOemBatterySaverSettings(context: Context) {
-        val family = AndroidOemResolver.currentDevice().family
+    fun openOemBatterySaverSettings(
+        context: Context,
+        language: ResolvedLanguage = AppLanguage.SYSTEM.resolveEffective()
+    ) {
+        val family = AndroidOemResolver.currentDevice(language).family
+        val appLabel = if (language == ResolvedLanguage.EN) "PennyCat" else "守财喵"
         val candidates = when (family) {
             AndroidOemFamily.XIAOMI -> listOf(
                 Intent().apply {
@@ -98,7 +107,7 @@ object OemSettingsNavigator {
                         "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"
                     )
                     putExtra("package_name", context.packageName)
-                    putExtra("package_label", "守财喵")
+                    putExtra("package_label", appLabel)
                 }
             )
             AndroidOemFamily.OPPO -> listOf(

@@ -2,7 +2,9 @@ package com.shoucaimiao.app.notification
 
 import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
+import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
@@ -90,5 +92,51 @@ class CatCopywriterTest {
         assertTrue(copy.title.contains("≈ ¥13.80"))
         assertTrue(copy.body.contains("HK$15"))
         assertTrue(copy.body.contains("≈ ¥13.80"))
+    }
+
+    @Test
+    fun `English cat copywriter renders trial, auto-renew, manual, and overdue notifications with zero Chinese leakage`() {
+        val cjkRegex = Regex("[\\u4e00-\\u9fff]")
+        val rateTable = ExchangeRateTable(cnyPerUnit = mapOf("HKD" to BigDecimal("0.93")))
+
+        val autoSub = Subscription(
+            id = 10L,
+            name = "Club Sim",
+            category = "Mobile & SIM",
+            priceCents = 1500L,
+            currency = "HKD",
+            cycleType = CycleType.YEARLY,
+            nextDueDate = today.plusDays(2),
+            autoRenew = true,
+            isTrial = false,
+            payMethod = "Apple Pay",
+            cancelPath = "Club Sim App -> Billing"
+        )
+        val autoCopy = CatCopywriter.buildCopy(autoSub, today, rateTable, ResolvedLanguage.EN)
+        assertTrue(autoCopy.body.contains("Meow!"))
+        assertTrue(autoCopy.body.contains("HK$15"))
+        assertTrue(autoCopy.body.contains("≈ ¥13.95"))
+        assertTrue(autoCopy.expandedBody.contains("How to cancel: Club Sim App -> Billing"))
+        assertFalse(cjkRegex.containsMatchIn(autoCopy.title))
+        assertFalse(cjkRegex.containsMatchIn(autoCopy.expandedBody))
+
+        val trialSub = autoSub.copy(id = 11L, name = "Arcade", isTrial = true, trialEndDate = today)
+        val trialCopy = CatCopywriter.buildCopy(trialSub, today, rateTable, ResolvedLanguage.EN)
+        assertTrue(trialCopy.body.contains("Free trial ends today"))
+        assertFalse(cjkRegex.containsMatchIn(trialCopy.title))
+        assertFalse(cjkRegex.containsMatchIn(trialCopy.expandedBody))
+
+        val manualOverdue = autoSub.copy(
+            id = 12L,
+            name = "Netflix",
+            currency = "CNY",
+            priceCents = 2500L,
+            autoRenew = false,
+            nextDueDate = today.minusDays(3)
+        )
+        val manualCopy = CatCopywriter.buildCopy(manualOverdue, today, rateTable, ResolvedLanguage.EN)
+        assertTrue(manualCopy.body.contains("expired 3d ago"))
+        assertFalse(cjkRegex.containsMatchIn(manualCopy.title))
+        assertFalse(cjkRegex.containsMatchIn(manualCopy.expandedBody))
     }
 }
