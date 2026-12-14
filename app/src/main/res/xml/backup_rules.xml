@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- 排除与本机 Android Keystore 绑定的私密保险箱库、密文附件与密钥元数据，避免跨机还原脑裂 -->
+    <exclude domain="database" path="vault.db" />
+    <exclude domain="database" path="vault.db-shm" />
+    <exclude domain="database" path="vault.db-wal" />
+    <exclude domain="file" path="vault_blobs" />
+    <exclude domain="file" path="datastore/vault_meta.preferences_pb" />
+</full-backup-content>
