@@ -261,6 +261,12 @@ class MainViewModel(
         }
     }
 
+    fun setVaultGraceTimeoutSeconds(seconds: Int) {
+        viewModelScope.launch {
+            container.settingsDataStore.setVaultGraceTimeoutSeconds(seconds)
+        }
+    }
+
     fun sendTestNotification() {
         val resolvedLang = uiState.value.settings.resolvedLanguage()
         val strings = appStringsFor(resolvedLang)

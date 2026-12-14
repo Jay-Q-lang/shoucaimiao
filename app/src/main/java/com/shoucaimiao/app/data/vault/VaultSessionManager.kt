@@ -32,10 +32,13 @@ class VaultSessionManager(
         }
     }
 
-    fun <T> withDek(block: (ByteArray) -> T): T {
-        val snapshot = synchronized(lock) {
-            activeDek?.copyOf() ?: throw IllegalStateException("Vault session is locked")
-        }
+    @PublishedApi
+    internal fun copyActiveDekOrThrow(): ByteArray = synchronized(lock) {
+        activeDek?.copyOf() ?: throw IllegalStateException("Vault session is locked")
+    }
+
+    inline fun <T> withDek(block: (ByteArray) -> T): T {
+        val snapshot = copyActiveDekOrThrow()
         return try {
             block(snapshot)
         } finally {

@@ -90,6 +90,9 @@ fun SubscriptionEditorScreen(
     rateTable: ExchangeRateTable = ExchangeRateTable(),
     isRefreshingRates: Boolean = false,
     onRefreshRates: () -> Unit = {},
+    linkedMemoCount: Int = 0,
+    onViewLinkedMemos: (() -> Unit)? = null,
+    onAddLinkedMemo: (() -> Unit)? = null,
     onBack: () -> Unit,
     onSave: (Subscription) -> Unit,
     onDelete: (Subscription) -> Unit,
@@ -753,6 +756,42 @@ fun SubscriptionEditorScreen(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
+
+            if (existing != null && (onViewLinkedMemos != null || onAddLinkedMemo != null)) {
+                EditorGroupCard(title = strings.editorLinkedVaultTitle) {
+                    Text(
+                        text = if (linkedMemoCount > 0) {
+                            strings.editorLinkedVaultCountDesc(linkedMemoCount)
+                        } else {
+                            strings.editorLinkedVaultEmptyDesc
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (linkedMemoCount > 0 && onViewLinkedMemos != null) {
+                            FilledTonalButton(
+                                onClick = onViewLinkedMemos,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(strings.editorLinkedVaultViewBtn)
+                            }
+                        }
+                        if (onAddLinkedMemo != null) {
+                            OutlinedButton(
+                                onClick = onAddLinkedMemo,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(strings.editorLinkedVaultAddBtn)
+                            }
+                        }
+                    }
+                }
+            }
 
             Button(
                 onClick = ::validateAndSave,
