@@ -4,6 +4,8 @@ import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.MemoCategory
+import com.shoucaimiao.app.domain.model.MemoTemplate
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
@@ -24,6 +26,7 @@ object EnStrings : AppStrings {
 
     override val navHome: String = "Home"
     override val navUrgent: String = "Urgent"
+    override val navVault: String = "Vault"
     override val navStats: String = "Stats"
     override val navSettings: String = "Settings"
 
@@ -162,6 +165,142 @@ object EnStrings : AppStrings {
     override val toastTestNotifBlocked: String = "Notifications disabled — please complete Step 1 first!"
     override val toastImportEmpty: String = "No subscription records found in backup file"
 
+    override val vaultTitle: String = "Encrypted Vault"
+    override val vaultSetupTitle: String = "Enable Private Credential Vault"
+    override val vaultSetupSubtitle: String = "All titles, passwords, eSIM QR photos, and documents are encrypted locally with hardware-backed AES-256-GCM and never uploaded."
+    override val vaultSetupSystemReadyDesc: String = "System screen lock detected. Unlock seamlessly with your fingerprint, face, pattern, or device PIN."
+    override val vaultSetupNoSystemLockDesc: String = "No device screen lock detected. We recommend setting a system screen lock first, or using a 6-digit in-app PIN."
+    override val vaultSetupEnableSystemBtn: String = "Enable with Device Screen Lock"
+    override val vaultSetupOpenSystemSettingsBtn: String = "Open System Security Settings"
+    override val vaultSetupUseAppPinBtn: String = "Enable with 6-Digit App PIN"
+    override val vaultPinDialogTitle: String = "Set 6-Digit App PIN"
+    override val vaultPinInputLabel: String = "Enter 6-digit numeric PIN"
+    override val vaultPinConfirmLabel: String = "Confirm 6-digit numeric PIN"
+    override val vaultPinErrFormat: String = "Please enter an exact 6-digit numeric PIN."
+    override val vaultPinErrMismatch: String = "The two PIN entries do not match."
+    override val vaultRecoveryTitle: String = "Save Your Emergency Recovery Code"
+    override val vaultRecoveryWarning: String = "If your lock hardware resets or you forget your PIN, this 24-character code is the ONLY way to recover encrypted vault data (shown once)."
+    override val vaultRecoveryCopyBtn: String = "Copy Recovery Code (Auto-clears in 60s)"
+    override val vaultRecoverySavedCheckbox: String = "I have written down or safely stored this recovery code"
+    override val vaultRecoveryFinishBtn: String = "Finish & Enter Vault"
+
+    override val vaultLockedTitle: String = "Private Vault Locked"
+    override val vaultLockedSubtitleSystem: String = "Screenshot protection active · Verify fingerprint, face, or screen lock"
+    override val vaultLockedSubtitlePin: String = "Screenshot protection active · Enter your 6-digit App PIN"
+    override val vaultUnlockSystemBtn: String = "Unlock with Biometrics / Screen Lock"
+    override val vaultUnlockPinBtn: String = "Unlock with PIN"
+    override val vaultUseRecoveryBtn: String = "Recover with Emergency Code"
+    override val vaultRecoverySheetTitle: String = "Emergency Code Recovery"
+    override val vaultRecoveryInputLabel: String = "24-Character Recovery Code"
+    override val vaultRecoveryInputPlaceholder: String = "PCAT-XXXX-XXXX-XXXX-XXXX-XXXX"
+    override val vaultRecoverySubmitBtn: String = "Verify & Rebind Unlock"
+    override val vaultWipeEntryBtn: String = "Forgot everything? Wipe & Reset Vault"
+    override val vaultWipeDialogTitle: String = "Wipe & Reset Encrypted Vault"
+    override val vaultWipeDialogBody: String = "This permanently shreds all encrypted memos and private attachments. Your subscription reminders and billing records remain 100% intact."
+    override val vaultWipeConfirmWord: String = "RESET"
+    override val vaultWipeInputLabel: String = "Type RESET in uppercase to confirm"
+    override val vaultWipeConfirmBtn: String = "Permanently Wipe Vault"
+
+    override val vaultSearchPlaceholder: String = "Search titles, tags, notes, or filenames..."
+    override val vaultLockNowDesc: String = "Lock Now"
+    override val vaultSecurityMenuDesc: String = "Vault Security Settings"
+    override val vaultFilterAll: String = "All"
+    override val vaultFilterLinkedOnly: String = "Linked"
+    override val vaultSortUpdated: String = "Recently Updated"
+    override val vaultSortCreated: String = "Date Stored"
+    override val vaultEmptyTitle: String = "Your Vault is Empty~"
+    override val vaultEmptySubtitle: String = "Tap + to store passwords, eSIM QR photos, or private PDFs with zero-gallery-leak local encryption."
+    override val vaultEmptyAddBtn: String = "+ New Encrypted Memo"
+    override val vaultNoMatchTitle: String = "No matching memos found~"
+    override val vaultNewFabDesc: String = "New Memo"
+    override val vaultTemplateSheetTitle: String = "Choose a Quick Template"
+    override val vaultPinnedBadge: String = "Pinned"
+    override val vaultSecretZoneBadge: String = "🔒 Local Secret · Never Sent to AI"
+    override val vaultPublicZoneTitle: String = "Notes & Reference"
+    override val vaultSecurityDialogTitle: String = "Vault Security & Auto-Lock"
+    override val vaultRegenerateRecoveryBtn: String = "Regenerate 24-Char Recovery Code"
+    override val vaultRegenerateConfirmBody: String = "Generating a new recovery code immediately invalidates your previous recovery code. Save the new code carefully."
+    override val vaultSwitchToSystemLockBtn: String = "Switch to Device Screen Lock"
+    override val vaultGraceTimeoutTitle: String = "Background Auto-Lock Grace Period"
+
+    override val vaultDetailTitle: String = "Memo Details"
+    override val vaultEditBtn: String = "Edit"
+    override val vaultNewTitle: String = "New Encrypted Memo"
+    override val vaultEditTitle: String = "Edit Encrypted Memo"
+    override val vaultLinkedSubCardTitle: String = "Linked Subscription"
+    override val vaultOpenSubscriptionBtn: String = "Open Subscription →"
+    override val vaultUnlinkedSubLabel: String = "None (Standalone Memo)"
+    override val vaultDeletedSubLabel: String = "Linked subscription was deleted"
+    override val vaultGroupBasicTitle: String = "1. Title, Category & Subscription Link"
+    override val vaultGroupSecretsTitle: String = "2. Secret Credentials (Black Zone · Blocked from AI)"
+    override val vaultGroupContentFilesTitle: String = "3. Notes & Encrypted Files (Darkroom Camera)"
+    override val vaultFieldTitleLabel: String = "Memo Title *"
+    override val vaultFieldTitlePlaceholder: String = "e.g. Club Sim HK Keep-Alive / US Apple ID"
+    override val vaultFieldCategoryLabel: String = "Category"
+    override val vaultFieldPinTitle: String = "Pin to Top"
+    override val vaultFieldTagsLabel: String = "Tags (comma-separated)"
+    override val vaultFieldTagsPlaceholder: String = "e.g. eSIM, HK, Family"
+    override val vaultFieldLinkSubLabel: String = "Linked Subscription"
+    override val vaultSecretAddBtn: String = "+ Add Secret Field"
+    override val vaultSecretGeneratePwdBtn: String = "Generate Strong"
+    override val vaultSecretLabelHint: String = "Field label (e.g. Password / PUK)"
+    override val vaultSecretValueHint: String = "Secret value"
+    override val vaultSecretMaskLabel: String = "Mask with dots by default"
+    override val vaultCopySecretBtn: String = "Copy"
+    override val vaultShowSecretDesc: String = "Show value"
+    override val vaultHideSecretDesc: String = "Hide value"
+    override val vaultBodyLabel: String = "Notes / Instructions"
+    override val vaultBodyPlaceholder: String = "Write renewal steps, support contacts, or notes (keep passwords in Secret Credentials above)"
+    override val vaultAttachmentsSectionTitle: String = "Encrypted Attachments & Darkroom Photos"
+    override val vaultCameraCaptureBtn: String = "Private Camera"
+    override val vaultPickImageBtn: String = "Import Image"
+    override val vaultPickDocumentBtn: String = "Import File"
+    override val vaultAttachmentNotePlaceholder: String = "Caption (e.g. 2026 eSIM QR)"
+    override val vaultAttachmentSensitiveBadge: String = "🔒 Secret File"
+    override val vaultAttachmentNormalBadge: String = "Standard File"
+    override val vaultGalleryDeleteHint: String = "Image encrypted into Vault! Remember to delete the original from your Gallery & Trash."
+    override val vaultDeleteMemoDialogTitle: String = "Delete Encrypted Memo?"
+    override val vaultDeleteMemoDialogBody: String = "This memo and its encrypted attachment blobs will be overwritten with zeros and permanently deleted."
+    override val vaultDraftFallbackTitle: String = "Untitled Draft"
+    override val vaultErrEmptyMemo: String = "Please enter a title, secret field, or attachment."
+    override val vaultErrFileTooLarge: String = "Each attachment must be 25 MB or smaller."
+    override val vaultViewerExternalDialogTitle: String = "Open Temporarily in External App?"
+    override val vaultViewerExternalDialogBody: String = "This file will be decrypted to a private sandbox with read-only permission for another app, and shredded automatically once you return or lock the Vault."
+    override val vaultViewerExternalOpenBtn: String = "Open Temporarily"
+    override val vaultViewerExternalNoAppToast: String = "No installed app can open this file type."
+
+    override val editorLinkedVaultTitle: String = "4. Linked Private Memos (Vault)"
+    override val editorLinkedVaultEmptyDesc: String = "No private memos linked yet. Store passwords, eSIM QR codes, or invoices for this subscription."
+    override val editorLinkedVaultViewBtn: String = "View Linked Memos"
+    override val editorLinkedVaultAddBtn: String = "+ Add Linked Memo"
+
+    override val settingsVaultSectionTitle: String = "Private Vault Security"
+    override val settingsVaultGraceDesc: String = "Screen-off always locks instantly; backgrounding locks after this grace window for pasting passwords"
+    override val settingsScmBackupTitle: String = "Full Encrypted Migration Backup (.scm)"
+    override val settingsScmBackupDesc: String = "Bundle all subscriptions, encrypted memos, and attachment blobs with streaming AES-256-GCM encryption protected by your passphrase."
+    override val settingsScmExportBtn: String = "Export .scm Backup"
+    override val settingsScmImportBtn: String = "Import .scm Backup"
+    override val settingsScmFilePrefix: String = "pennycat_vault_backup"
+    override val settingsScmPassphraseExportTitle: String = "Set .scm Backup Passphrase"
+    override val settingsScmPassphraseImportTitle: String = "Enter .scm Backup Passphrase"
+    override val settingsScmPassphraseLabel: String = "Passphrase (min 8 chars)"
+    override val settingsScmPassphraseConfirmLabel: String = "Confirm passphrase"
+    override val settingsScmPassphraseHint: String = "Keep this passphrase safe — forgotten passphrases cannot decrypt the .scm archive."
+    override val settingsScmErrShortPass: String = "Passphrase must be at least 8 characters."
+    override val settingsScmErrMismatch: String = "Passphrases do not match."
+    override val settingsScmNeedUnlockHint: String = "Please unlock your Vault in the Vault tab first before exporting or importing a .scm backup."
+    override val settingsScmNeedInitHint: String = "Please initialize your Vault in the Vault tab first before restoring a .scm backup."
+    override val settingsJsonBackupSubtitle: String = "Subscriptions-Only JSON Backup (excludes Vault)"
+
+    override val toastCopiedSensitive60s: String = "Copied securely — clipboard auto-clears in 60s."
+    override val toastVaultLocked: String = "Vault locked & memory key zeroed."
+    override val toastVaultUnlocked: String = "Vault unlocked~"
+    override val toastVaultResetDone: String = "Vault wiped & reset. Subscriptions kept intact."
+    override val toastRecoverySuccess: String = "Recovery verified & unlock method rebound!"
+    override val toastAuthFailed: String = "Authentication cancelled or failed."
+    override val toastRecoveryInvalid: String = "Invalid recovery code or verification failed."
+    override val toastScmExportSuccess: String = "Full encrypted .scm backup exported!"
+
     override fun categoryLabel(rawCategory: String): String {
         val normalized = Subscription.normalizeCategory(rawCategory)
         return Subscription.PRESET_ENGLISH_LABELS[normalized] ?: normalized
@@ -286,4 +425,55 @@ object EnStrings : AppStrings {
     override fun toastExportSuccess(count: Int): String = "Exported $count subscription(s) to JSON!"
     override fun toastExportFailed(reason: String): String = "Export failed: $reason"
     override fun toastImportFailed(reason: String): String = "Failed to parse backup: $reason"
+
+    override fun memoCategoryLabel(category: MemoCategory): String = when (category) {
+        MemoCategory.ACCOUNT -> "Accounts"
+        MemoCategory.SIM -> "SIM & Telecom"
+        MemoCategory.DOCUMENT -> "Documents"
+        MemoCategory.FINANCE -> "Billing"
+        MemoCategory.OTHER -> "Other"
+    }
+
+    override fun memoTemplateTitle(template: MemoTemplate): String = when (template) {
+        MemoTemplate.BLANK -> "Blank Memo"
+        MemoTemplate.ACCOUNT -> "Account & Password"
+        MemoTemplate.SIM -> "SIM / Number Keep-Alive"
+        MemoTemplate.DOCUMENT -> "Encrypted Document / Proof"
+    }
+
+    override fun memoTemplateSubtitle(template: MemoTemplate): String = when (template) {
+        MemoTemplate.BLANK -> "Clean slate for custom secret fields, darkroom photos, or files"
+        MemoTemplate.ACCOUNT -> "Pre-filled with Username, Password, and 2FA Backup Code fields"
+        MemoTemplate.SIM -> "Pre-filled with Phone Number, PIN/PUK, and eSIM QR note slots"
+        MemoTemplate.DOCUMENT -> "Ideal for encrypted PDF invoices, contracts, and license keys"
+    }
+
+    override fun vaultGraceOptionLabel(seconds: Int): String = when (seconds) {
+        0 -> "Immediate"
+        60 -> "1 min"
+        300 -> "5 min"
+        else -> "${seconds}s"
+    }
+
+    override fun vaultSecretCountBadge(count: Int): String =
+        if (count == 1) "🔑 1 secret" else "🔑 $count secrets"
+    override fun vaultImageCountBadge(count: Int): String =
+        if (count == 1) "🖼 1 photo" else "🖼 $count photos"
+    override fun vaultDocCountBadge(count: Int): String =
+        if (count == 1) "📄 1 file" else "📄 $count files"
+    override fun vaultTimestampLine(createdStr: String, updatedStr: String): String =
+        "Stored $createdStr · Updated $updatedStr"
+    override fun vaultAttachmentMetaLine(sizeStr: String, addedAtStr: String): String =
+        "$sizeStr · Stored $addedAtStr"
+    override fun vaultPinLockoutMessage(seconds: Int): String =
+        "Too many failed PIN attempts. Wait ${seconds}s or use your Recovery Code."
+    override fun vaultViewerPdfPageIndicator(page: Int, total: Int): String = "Page $page of $total"
+    override fun editorLinkedVaultCountDesc(count: Int): String =
+        if (count == 1) "🔒 1 encrypted memo linked (titles hidden while locked)"
+        else "🔒 $count encrypted memos linked (titles hidden while locked)"
+    override fun settingsScmImportModeTitle(subCount: Int, memoCount: Int): String =
+        "Verified: $subCount subscription(s) + $memoCount encrypted memo(s)"
+    override fun toastScmImportSuccess(subCount: Int, memoCount: Int): String =
+        "Restored $subCount subscription(s) & $memoCount encrypted memo(s)!"
+    override fun toastScmFailed(reason: String): String = "Encrypted backup error: $reason"
 }

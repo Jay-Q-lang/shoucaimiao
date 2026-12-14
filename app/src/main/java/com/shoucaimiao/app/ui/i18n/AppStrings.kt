@@ -5,6 +5,8 @@ import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.MemoCategory
+import com.shoucaimiao.app.domain.model.MemoTemplate
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
 
@@ -26,6 +28,7 @@ interface AppStrings {
     // Bottom navigation
     val navHome: String
     val navUrgent: String
+    val navVault: String
     val navStats: String
     val navSettings: String
 
@@ -170,6 +173,143 @@ interface AppStrings {
     val toastTestNotifBlocked: String
     val toastImportEmpty: String
 
+    // Encrypted Memo Vault (v0.1.4)
+    val vaultTitle: String
+    val vaultSetupTitle: String
+    val vaultSetupSubtitle: String
+    val vaultSetupSystemReadyDesc: String
+    val vaultSetupNoSystemLockDesc: String
+    val vaultSetupEnableSystemBtn: String
+    val vaultSetupOpenSystemSettingsBtn: String
+    val vaultSetupUseAppPinBtn: String
+    val vaultPinDialogTitle: String
+    val vaultPinInputLabel: String
+    val vaultPinConfirmLabel: String
+    val vaultPinErrFormat: String
+    val vaultPinErrMismatch: String
+    val vaultRecoveryTitle: String
+    val vaultRecoveryWarning: String
+    val vaultRecoveryCopyBtn: String
+    val vaultRecoverySavedCheckbox: String
+    val vaultRecoveryFinishBtn: String
+
+    val vaultLockedTitle: String
+    val vaultLockedSubtitleSystem: String
+    val vaultLockedSubtitlePin: String
+    val vaultUnlockSystemBtn: String
+    val vaultUnlockPinBtn: String
+    val vaultUseRecoveryBtn: String
+    val vaultRecoverySheetTitle: String
+    val vaultRecoveryInputLabel: String
+    val vaultRecoveryInputPlaceholder: String
+    val vaultRecoverySubmitBtn: String
+    val vaultWipeEntryBtn: String
+    val vaultWipeDialogTitle: String
+    val vaultWipeDialogBody: String
+    val vaultWipeConfirmWord: String
+    val vaultWipeInputLabel: String
+    val vaultWipeConfirmBtn: String
+
+    val vaultSearchPlaceholder: String
+    val vaultLockNowDesc: String
+    val vaultSecurityMenuDesc: String
+    val vaultFilterAll: String
+    val vaultFilterLinkedOnly: String
+    val vaultSortUpdated: String
+    val vaultSortCreated: String
+    val vaultEmptyTitle: String
+    val vaultEmptySubtitle: String
+    val vaultEmptyAddBtn: String
+    val vaultNoMatchTitle: String
+    val vaultNewFabDesc: String
+    val vaultTemplateSheetTitle: String
+    val vaultPinnedBadge: String
+    val vaultSecretZoneBadge: String
+    val vaultPublicZoneTitle: String
+    val vaultSecurityDialogTitle: String
+    val vaultRegenerateRecoveryBtn: String
+    val vaultRegenerateConfirmBody: String
+    val vaultSwitchToSystemLockBtn: String
+    val vaultGraceTimeoutTitle: String
+
+    val vaultDetailTitle: String
+    val vaultEditBtn: String
+    val vaultNewTitle: String
+    val vaultEditTitle: String
+    val vaultLinkedSubCardTitle: String
+    val vaultOpenSubscriptionBtn: String
+    val vaultUnlinkedSubLabel: String
+    val vaultDeletedSubLabel: String
+    val vaultGroupBasicTitle: String
+    val vaultGroupSecretsTitle: String
+    val vaultGroupContentFilesTitle: String
+    val vaultFieldTitleLabel: String
+    val vaultFieldTitlePlaceholder: String
+    val vaultFieldCategoryLabel: String
+    val vaultFieldPinTitle: String
+    val vaultFieldTagsLabel: String
+    val vaultFieldTagsPlaceholder: String
+    val vaultFieldLinkSubLabel: String
+    val vaultSecretAddBtn: String
+    val vaultSecretGeneratePwdBtn: String
+    val vaultSecretLabelHint: String
+    val vaultSecretValueHint: String
+    val vaultSecretMaskLabel: String
+    val vaultCopySecretBtn: String
+    val vaultShowSecretDesc: String
+    val vaultHideSecretDesc: String
+    val vaultBodyLabel: String
+    val vaultBodyPlaceholder: String
+    val vaultAttachmentsSectionTitle: String
+    val vaultCameraCaptureBtn: String
+    val vaultPickImageBtn: String
+    val vaultPickDocumentBtn: String
+    val vaultAttachmentNotePlaceholder: String
+    val vaultAttachmentSensitiveBadge: String
+    val vaultAttachmentNormalBadge: String
+    val vaultGalleryDeleteHint: String
+    val vaultDeleteMemoDialogTitle: String
+    val vaultDeleteMemoDialogBody: String
+    val vaultDraftFallbackTitle: String
+    val vaultErrEmptyMemo: String
+    val vaultErrFileTooLarge: String
+    val vaultViewerExternalDialogTitle: String
+    val vaultViewerExternalDialogBody: String
+    val vaultViewerExternalOpenBtn: String
+    val vaultViewerExternalNoAppToast: String
+
+    val editorLinkedVaultTitle: String
+    val editorLinkedVaultEmptyDesc: String
+    val editorLinkedVaultViewBtn: String
+    val editorLinkedVaultAddBtn: String
+
+    val settingsVaultSectionTitle: String
+    val settingsVaultGraceDesc: String
+    val settingsScmBackupTitle: String
+    val settingsScmBackupDesc: String
+    val settingsScmExportBtn: String
+    val settingsScmImportBtn: String
+    val settingsScmFilePrefix: String
+    val settingsScmPassphraseExportTitle: String
+    val settingsScmPassphraseImportTitle: String
+    val settingsScmPassphraseLabel: String
+    val settingsScmPassphraseConfirmLabel: String
+    val settingsScmPassphraseHint: String
+    val settingsScmErrShortPass: String
+    val settingsScmErrMismatch: String
+    val settingsScmNeedUnlockHint: String
+    val settingsScmNeedInitHint: String
+    val settingsJsonBackupSubtitle: String
+
+    val toastCopiedSensitive60s: String
+    val toastVaultLocked: String
+    val toastVaultUnlocked: String
+    val toastVaultResetDone: String
+    val toastRecoverySuccess: String
+    val toastAuthFailed: String
+    val toastRecoveryInvalid: String
+    val toastScmExportSuccess: String
+
     // Formatting & dynamic mapping functions
     fun categoryLabel(rawCategory: String): String
     fun cycleLabel(cycleType: CycleType, customDays: Int? = null): String
@@ -224,6 +364,22 @@ interface AppStrings {
     fun toastExportSuccess(count: Int): String
     fun toastExportFailed(reason: String): String
     fun toastImportFailed(reason: String): String
+
+    fun memoCategoryLabel(category: MemoCategory): String
+    fun memoTemplateTitle(template: MemoTemplate): String
+    fun memoTemplateSubtitle(template: MemoTemplate): String
+    fun vaultGraceOptionLabel(seconds: Int): String
+    fun vaultSecretCountBadge(count: Int): String
+    fun vaultImageCountBadge(count: Int): String
+    fun vaultDocCountBadge(count: Int): String
+    fun vaultTimestampLine(createdStr: String, updatedStr: String): String
+    fun vaultAttachmentMetaLine(sizeStr: String, addedAtStr: String): String
+    fun vaultPinLockoutMessage(seconds: Int): String
+    fun vaultViewerPdfPageIndicator(page: Int, total: Int): String
+    fun editorLinkedVaultCountDesc(count: Int): String
+    fun settingsScmImportModeTitle(subCount: Int, memoCount: Int): String
+    fun toastScmImportSuccess(subCount: Int, memoCount: Int): String
+    fun toastScmFailed(reason: String): String
 }
 
 fun appStringsFor(language: ResolvedLanguage): AppStrings = when (language) {

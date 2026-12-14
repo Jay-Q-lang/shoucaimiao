@@ -4,6 +4,8 @@ import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.MemoCategory
+import com.shoucaimiao.app.domain.model.MemoTemplate
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
@@ -23,7 +25,8 @@ object ZhStrings : AppStrings {
     override val refreshRatesBtn: String = "刷新汇率"
 
     override val navHome: String = "首页"
-    override val navUrgent: String = "紧急报告"
+    override val navUrgent: String = "紧急"
+    override val navVault: String = "备忘录"
     override val navStats: String = "统计"
     override val navSettings: String = "设置"
 
@@ -162,6 +165,142 @@ object ZhStrings : AppStrings {
     override val toastTestNotifBlocked: String = "通知权限未开启，请先在第 1 项授予通知权限喵！"
     override val toastImportEmpty: String = "备份文件中没有任何订阅记录喵"
 
+    override val vaultTitle: String = "私密备忘录"
+    override val vaultSetupTitle: String = "开启私密账号保险箱"
+    override val vaultSetupSubtitle: String = "所有标题、账号密码、eSIM 二维码与文档均在本地以 AES-256-GCM 硬件级加密保存，绝不上传云端。"
+    override val vaultSetupSystemReadyDesc: String = "已检测到本机系统锁屏，日常可直接使用指纹、面容、图案或锁屏密码一秒解锁。"
+    override val vaultSetupNoSystemLockDesc: String = "当前手机尚未设置系统锁屏。建议先开启系统锁屏，或使用 6 位应用内 PIN 开启保险箱。"
+    override val vaultSetupEnableSystemBtn: String = "跟随手机锁屏开启保险箱"
+    override val vaultSetupOpenSystemSettingsBtn: String = "前往系统设置开启锁屏"
+    override val vaultSetupUseAppPinBtn: String = "使用 6 位应用内 PIN 开启"
+    override val vaultPinDialogTitle: String = "设置 6 位应用内 PIN"
+    override val vaultPinInputLabel: String = "输入 6 位数字 PIN"
+    override val vaultPinConfirmLabel: String = "再次确认 6 位数字 PIN"
+    override val vaultPinErrFormat: String = "请输入完整的 6 位纯数字 PIN"
+    override val vaultPinErrMismatch: String = "两次输入的 PIN 不一致"
+    override val vaultRecoveryTitle: String = "请妥善保存应急恢复码"
+    override val vaultRecoveryWarning: String = "万一手机更换锁屏硬件或忘记 PIN，这串 24 位恢复码是找回加密数据的唯一凭证（仅展示一次）。"
+    override val vaultRecoveryCopyBtn: String = "复制恢复码（60 秒自动清空）"
+    override val vaultRecoverySavedCheckbox: String = "我已将应急恢复码抄录或保存在安全位置"
+    override val vaultRecoveryFinishBtn: String = "完成并进入保险箱"
+
+    override val vaultLockedTitle: String = "私密保险箱已锁定"
+    override val vaultLockedSubtitleSystem: String = "防截屏保护已开启 · 请验证手机指纹 / 面容 / 锁屏密码"
+    override val vaultLockedSubtitlePin: String = "防截屏保护已开启 · 请输入 6 位应用内 PIN 解锁"
+    override val vaultUnlockSystemBtn: String = "指纹 / 面容 / 锁屏解锁"
+    override val vaultUnlockPinBtn: String = "验证 PIN 解锁"
+    override val vaultUseRecoveryBtn: String = "使用应急恢复码恢复"
+    override val vaultRecoverySheetTitle: String = "应急恢复码验证"
+    override val vaultRecoveryInputLabel: String = "24 位应急恢复码"
+    override val vaultRecoveryInputPlaceholder: String = "PCAT-XXXX-XXXX-XXXX-XXXX-XXXX"
+    override val vaultRecoverySubmitBtn: String = "验证恢复码并重绑解锁"
+    override val vaultWipeEntryBtn: String = "忘记一切？清空并重置保险箱"
+    override val vaultWipeDialogTitle: String = "清空并重置私密保险箱"
+    override val vaultWipeDialogBody: String = "此操作将永久粉碎所有加密备忘录与私密附件，不可恢复！你的所有「订阅账单与提醒」数据将 100% 保留不受影响。"
+    override val vaultWipeConfirmWord: String = "RESET"
+    override val vaultWipeInputLabel: String = "请输入大写 RESET 确认清空"
+    override val vaultWipeConfirmBtn: String = "永久清空保险箱"
+
+    override val vaultSearchPlaceholder: String = "搜索标题、标签、正文或附件名..."
+    override val vaultLockNowDesc: String = "立即锁定"
+    override val vaultSecurityMenuDesc: String = "保险箱安全设置"
+    override val vaultFilterAll: String = "全部"
+    override val vaultFilterLinkedOnly: String = "已关联订阅"
+    override val vaultSortUpdated: String = "按最近更新"
+    override val vaultSortCreated: String = "按存入时间"
+    override val vaultEmptyTitle: String = "保险箱还是空的喵～"
+    override val vaultEmptySubtitle: String = "点右下角新建账号密码、eSIM 保号二维码或加密合同文档，全程本机加密防偷窥。"
+    override val vaultEmptyAddBtn: String = "+ 新建第一条私密备忘"
+    override val vaultNoMatchTitle: String = "没有找到匹配的备忘录喵～"
+    override val vaultNewFabDesc: String = "新建备忘"
+    override val vaultTemplateSheetTitle: String = "选择新建模板"
+    override val vaultPinnedBadge: String = "置顶"
+    override val vaultSecretZoneBadge: String = "🔒 本地绝密 · 永不上传 AI"
+    override val vaultPublicZoneTitle: String = "笔记与整理说明"
+    override val vaultSecurityDialogTitle: String = "保险箱安全与锁定策略"
+    override val vaultRegenerateRecoveryBtn: String = "重新生成 24 位应急恢复码"
+    override val vaultRegenerateConfirmBody: String = "重新生成后，旧的应急恢复码将立即作废。请务必保存好新生成的恢复码。"
+    override val vaultSwitchToSystemLockBtn: String = "切换为跟随手机系统锁屏解锁"
+    override val vaultGraceTimeoutTitle: String = "切后台自动上锁宽限时间"
+
+    override val vaultDetailTitle: String = "备忘录详情"
+    override val vaultEditBtn: String = "编辑"
+    override val vaultNewTitle: String = "新建私密备忘"
+    override val vaultEditTitle: String = "编辑私密备忘"
+    override val vaultLinkedSubCardTitle: String = "关联订阅项目"
+    override val vaultOpenSubscriptionBtn: String = "查看订阅 →"
+    override val vaultUnlinkedSubLabel: String = "不绑定订阅（独立备忘）"
+    override val vaultDeletedSubLabel: String = "原关联订阅已删除"
+    override val vaultGroupBasicTitle: String = "一、标题、分类与订阅绑定"
+    override val vaultGroupSecretsTitle: String = "二、绝密密钥与账号栏（黑区 · 永不进 AI）"
+    override val vaultGroupContentFilesTitle: String = "三、自由笔记与隐私附件（支持暗室直拍）"
+    override val vaultFieldTitleLabel: String = "备忘标题 *"
+    override val vaultFieldTitlePlaceholder: String = "例如：Club Sim 港版保号 / 外区 Apple ID"
+    override val vaultFieldCategoryLabel: String = "归档分类"
+    override val vaultFieldPinTitle: String = "置顶此条备忘录"
+    override val vaultFieldTagsLabel: String = "自定义标签（逗号分隔）"
+    override val vaultFieldTagsPlaceholder: String = "例如：港卡, 保号, 家庭车"
+    override val vaultFieldLinkSubLabel: String = "绑定关联订阅"
+    override val vaultSecretAddBtn: String = "+ 添加密钥/账号栏"
+    override val vaultSecretGeneratePwdBtn: String = "随机强密码"
+    override val vaultSecretLabelHint: String = "字段名（如密码/PUK）"
+    override val vaultSecretValueHint: String = "填入私密内容"
+    override val vaultSecretMaskLabel: String = "默认星号遮挡"
+    override val vaultCopySecretBtn: String = "复制"
+    override val vaultShowSecretDesc: String = "显示明文"
+    override val vaultHideSecretDesc: String = "隐藏明文"
+    override val vaultBodyLabel: String = "正文说明 / 保号攻略"
+    override val vaultBodyPlaceholder: String = "记录保号操作步骤、客服邮箱或注意事项（密码请填在上方密钥栏）"
+    override val vaultAttachmentsSectionTitle: String = "加密附件与暗室照片"
+    override val vaultCameraCaptureBtn: String = "隐私拍照"
+    override val vaultPickImageBtn: String = "加密选图"
+    override val vaultPickDocumentBtn: String = "加密文档"
+    override val vaultAttachmentNotePlaceholder: String = "添加附件备注（如：2026 保号二维码）"
+    override val vaultAttachmentSensitiveBadge: String = "🔒 绝密附件"
+    override val vaultAttachmentNormalBadge: String = "普通附件"
+    override val vaultGalleryDeleteHint: String = "图片已加密存入保险箱，建议前往系统相册删除原图并清空回收站喵～"
+    override val vaultDeleteMemoDialogTitle: String = "删除此条私密备忘？"
+    override val vaultDeleteMemoDialogBody: String = "删除后该备忘录及关联的加密图片/文档密文块将被立即覆写粉碎，无法恢复。"
+    override val vaultDraftFallbackTitle: String = "未命名草稿"
+    override val vaultErrEmptyMemo: String = "请至少填写标题、密钥栏或添加一个附件喵"
+    override val vaultErrFileTooLarge: String = "单个附件不能超过 25 MB 喵"
+    override val vaultViewerExternalDialogTitle: String = "使用外部应用临时查看？"
+    override val vaultViewerExternalDialogBody: String = "该格式需临时解密到私有沙箱并只读授权给系统其他应用打开。当你切回守财喵或保险箱上锁时，临时文件会立即覆写粉碎。"
+    override val vaultViewerExternalOpenBtn: String = "确认临时打开"
+    override val vaultViewerExternalNoAppToast: String = "手机上没有可打开该格式的应用喵"
+
+    override val editorLinkedVaultTitle: String = "四、关联私密备忘录（保险箱）"
+    override val editorLinkedVaultEmptyDesc: String = "尚未绑定私密备忘录，可存入该订阅的账号密码、eSIM 二维码或账单合同。"
+    override val editorLinkedVaultViewBtn: String = "查看关联备忘"
+    override val editorLinkedVaultAddBtn: String = "+ 新建关联备忘"
+
+    override val settingsVaultSectionTitle: String = "私密保险箱安全"
+    override val settingsVaultGraceDesc: String = "息屏始终瞬间秒锁；切到其他应用粘贴密码时按此宽限时间自动上锁"
+    override val settingsScmBackupTitle: String = "全量加密换机备份（.scm）"
+    override val settingsScmBackupDesc: String = "将全部订阅、私密保险箱图文与附件打包并以独立口令进行 AES-256-GCM 流式加密，换新手机输入口令即可无损还原。"
+    override val settingsScmExportBtn: String = "导出 .scm 加密包"
+    override val settingsScmImportBtn: String = "导入 .scm 加密包"
+    override val settingsScmFilePrefix: String = "pennycat_vault_backup"
+    override val settingsScmPassphraseExportTitle: String = "设置 .scm 备份包加密口令"
+    override val settingsScmPassphraseImportTitle: String = "输入 .scm 备份包解密口令"
+    override val settingsScmPassphraseLabel: String = "备份口令（至少 8 位）"
+    override val settingsScmPassphraseConfirmLabel: String = "再次确认备份口令"
+    override val settingsScmPassphraseHint: String = "请牢记此口令，忘记口令将无法解开该 .scm 备份包。"
+    override val settingsScmErrShortPass: String = "备份口令长度至少需要 8 位字符喵"
+    override val settingsScmErrMismatch: String = "两次输入的备份口令不一致喵"
+    override val settingsScmNeedUnlockHint: String = "请先切到「备忘录」解锁本机保险箱后，再执行 .scm 全量备份或还原喵～"
+    override val settingsScmNeedInitHint: String = "请先切到「备忘录」完成新机保险箱初始化，再来导入 .scm 备份包喵～"
+    override val settingsJsonBackupSubtitle: String = "仅订阅 JSON 备份（不含保险箱私密数据）"
+
+    override val toastCopiedSensitive60s: String = "已加密复制，剪贴板将在 60 秒后自动清空喵"
+    override val toastVaultLocked: String = "保险箱已上锁，内存密钥已清零"
+    override val toastVaultUnlocked: String = "保险箱已解锁喵～"
+    override val toastVaultResetDone: String = "保险箱已清空重置，订阅数据完好保留"
+    override val toastRecoverySuccess: String = "恢复码验证成功，已重新绑定解锁方式！"
+    override val toastAuthFailed: String = "解锁验证未通过喵"
+    override val toastRecoveryInvalid: String = "恢复码格式有误或验证失败喵"
+    override val toastScmExportSuccess: String = "全量 .scm 加密备份包导出成功喵！"
+
     override fun categoryLabel(rawCategory: String): String =
         Subscription.normalizeCategory(rawCategory)
 
@@ -279,4 +418,51 @@ object ZhStrings : AppStrings {
     override fun toastExportSuccess(count: Int): String = "成功导出 $count 条订阅到 JSON 备份喵！"
     override fun toastExportFailed(reason: String): String = "导出失败：$reason"
     override fun toastImportFailed(reason: String): String = "备份文件解析失败：$reason"
+
+    override fun memoCategoryLabel(category: MemoCategory): String = when (category) {
+        MemoCategory.ACCOUNT -> "账号密码"
+        MemoCategory.SIM -> "SIM/保号"
+        MemoCategory.DOCUMENT -> "文档凭证"
+        MemoCategory.FINANCE -> "财务账单"
+        MemoCategory.OTHER -> "其他备忘"
+    }
+
+    override fun memoTemplateTitle(template: MemoTemplate): String = when (template) {
+        MemoTemplate.BLANK -> "自由空白备忘"
+        MemoTemplate.ACCOUNT -> "账号与密码模板"
+        MemoTemplate.SIM -> "SIM 卡 / 保号档案"
+        MemoTemplate.DOCUMENT -> "加密文档 / 凭证"
+    }
+
+    override fun memoTemplateSubtitle(template: MemoTemplate): String = when (template) {
+        MemoTemplate.BLANK -> "干净空白页，按需自由添加密钥栏、暗室照片或文件"
+        MemoTemplate.ACCOUNT -> "预置登录账号、密码与 2FA 备用恢复码栏位"
+        MemoTemplate.SIM -> "预置手机号、PIN/PUK 与服务密码，适合拍存 eSIM 二维码"
+        MemoTemplate.DOCUMENT -> "适合加密存放发票 PDF、协议合同与卡密截图"
+    }
+
+    override fun vaultGraceOptionLabel(seconds: Int): String = when (seconds) {
+        0 -> "立即上锁"
+        60 -> "1 分钟"
+        300 -> "5 分钟"
+        else -> "$seconds 秒"
+    }
+
+    override fun vaultSecretCountBadge(count: Int): String = "🔑 $count 组密钥"
+    override fun vaultImageCountBadge(count: Int): String = "🖼 $count 图"
+    override fun vaultDocCountBadge(count: Int): String = "📄 $count 文档"
+    override fun vaultTimestampLine(createdStr: String, updatedStr: String): String =
+        "存入 $createdStr · 更新于 $updatedStr"
+    override fun vaultAttachmentMetaLine(sizeStr: String, addedAtStr: String): String =
+        "$sizeStr · 存入 $addedAtStr"
+    override fun vaultPinLockoutMessage(seconds: Int): String =
+        "PIN 连续输错次数过多，请等待 $seconds 秒后再试（或使用应急恢复码）"
+    override fun vaultViewerPdfPageIndicator(page: Int, total: Int): String = "第 $page / $total 页"
+    override fun editorLinkedVaultCountDesc(count: Int): String =
+        "🔒 已关联 $count 条加密备忘录（未解锁前标题与内容全程隐藏）"
+    override fun settingsScmImportModeTitle(subCount: Int, memoCount: Int): String =
+        "解析成功：$subCount 条订阅 + $memoCount 条私密备忘"
+    override fun toastScmImportSuccess(subCount: Int, memoCount: Int): String =
+        "成功还原 $subCount 条订阅与 $memoCount 条私密备忘喵！"
+    override fun toastScmFailed(reason: String): String = "加密备份处理失败：$reason"
 }
