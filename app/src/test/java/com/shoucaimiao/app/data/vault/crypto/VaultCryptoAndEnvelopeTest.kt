@@ -1,6 +1,8 @@
 package com.shoucaimiao.app.data.vault.crypto
 
 import com.shoucaimiao.app.data.vault.VaultSessionManager
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -147,6 +149,26 @@ class VaultCryptoAndEnvelopeTest {
         } catch (_: IllegalStateException) {
             // expected
         }
+    }
+
+    @Test
+    fun `concurrent lockNow calls invoke pre-lock flush at most once preventing duplicate drafts`() = runTest {
+        val session = VaultSessionManager()
+        session.unlockWithDek(ByteArray(32) { 0x42 })
+
+        var flushCount = 0
+        session.registerPreLockFlush {
+            delay(40)
+            flushCount++
+        }
+
+        val job1 = async { session.lockNow() }
+        val job2 = async { session.lockNow() }
+        job1.await()
+        job2.await()
+
+        assertEquals("Concurrent lockNow() must flush dirty draft exactly once", 1, flushCount)
+        assertFalse(session.isUnlocked.value)
     }
 
     private fun expectSecurityFailure(block: () -> Unit) {

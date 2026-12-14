@@ -202,6 +202,8 @@ fun VaultSetupScreen(
 fun VaultLockScreen(
     authMode: VaultAuthMode,
     isBusy: Boolean,
+    suppressInitialAutoPrompt: Boolean = false,
+    onConsumeAutoPromptSuppression: () -> Unit = {},
     onSystemAuthenticated: () -> Unit,
     onUnlockWithPin: (pin: String, onError: (String) -> Unit) -> Unit,
     onRecoverWithCode: (code: String, useSystemLock: Boolean, newPin: String?, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
@@ -242,8 +244,11 @@ fun VaultLockScreen(
         )
     }
 
-    LaunchedEffect(authMode) {
-        if (authMode == VaultAuthMode.SYSTEM_CREDENTIAL && !autoPromptedOnce) {
+    LaunchedEffect(authMode, suppressInitialAutoPrompt) {
+        if (suppressInitialAutoPrompt) {
+            autoPromptedOnce = true
+            onConsumeAutoPromptSuppression()
+        } else if (authMode == VaultAuthMode.SYSTEM_CREDENTIAL && !autoPromptedOnce) {
             autoPromptedOnce = true
             triggerSystemUnlock()
         }

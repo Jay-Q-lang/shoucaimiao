@@ -15,8 +15,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.shoucaimiao.app.AppContainer
 import com.shoucaimiao.app.BuildConfig
+import com.shoucaimiao.app.data.backup.ScmArchiveSummary
 import com.shoucaimiao.app.data.backup.ScmBackupManager
-import com.shoucaimiao.app.data.backup.ScmImportBundle
 import com.shoucaimiao.app.data.vault.AttachmentTooLargeException
 import com.shoucaimiao.app.data.vault.PinLockoutException
 import com.shoucaimiao.app.data.vault.VaultAuthMode
@@ -35,6 +35,7 @@ import com.shoucaimiao.app.domain.vault.VaultMemoOrganizer
 import com.shoucaimiao.app.ui.i18n.AppStrings
 import com.shoucaimiao.app.ui.i18n.appStringsFor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,7 +62,9 @@ data class VaultUiState(
     val authMode: VaultAuthMode = VaultAuthMode.SYSTEM_CREDENTIAL,
     val isUnlocked: Boolean = false,
     val isBusy: Boolean = false,
+    val suppressAutoPrompt: Boolean = false,
     val pendingRecoveryCodeToConfirm: String? = null,
+    val pendingScmSummary: ScmArchiveSummary? = null,
     val totalMemoCount: Int = 0,
     val memoCountsBySubscription: Map<Long, Int> = emptyMap(),
     val allDecryptedMemos: List<VaultMemo> = emptyList(),
@@ -73,9 +76,21 @@ class VaultViewModel(
     private val container: AppContainer
 ) : ViewModel() {
 
+    val editorSessionHolder = VaultEditorSessionHolder()
+
+    private data class AuxUiOverlay(
+        val isBusy: Boolean = false,
+        val suppressAutoPrompt: Boolean = false,
+        val pendingRecoveryCode: String? = null,
+        val pendingScmSummary: ScmArchiveSummary? = null
+    )
+
     private val filterFlow = MutableStateFlow(VaultFilterState())
-    private val busyFlow = MutableStateFlow(false)
-    private val pendingRecoveryCodeFlow = MutableStateFlow<String?>(null)
+    private val auxFlow = MutableStateFlow(AuxUiOverlay())
+
+    private val pendingScmLock = Any()
+    private var pendingScmSourceUri: Uri? = null
+    private var pendingScmPassChars: CharArray? = null
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -88,10 +103,27 @@ class VaultViewModel(
 
     init {
         container.vaultSessionManager.addOnLockedListener {
-            pendingRecoveryCodeFlow.value = null
+            editorSessionHolder.clear()
+            clearPendingScmSecrets()
+            auxFlow.value = auxFlow.value.copy(
+                pendingRecoveryCode = null,
+                pendingScmSummary = null
+            )
             synchronized(thumbnailCache) {
                 thumbnailCache.evictAll()
             }
+        }
+    }
+
+    private fun updateBusy(busy: Boolean) {
+        auxFlow.value = auxFlow.value.copy(isBusy = busy)
+    }
+
+    private fun clearPendingScmSecrets() {
+        synchronized(pendingScmLock) {
+            pendingScmPassChars?.fill('\u0000')
+            pendingScmPassChars = null
+            pendingScmSourceUri = null
         }
     }
 
@@ -131,9 +163,8 @@ class VaultViewModel(
     val uiState: StateFlow<VaultUiState> = combine(
         coreSnapshotFlow,
         filterFlow,
-        busyFlow,
-        pendingRecoveryCodeFlow
-    ) { core, filter, busy, pendingCode ->
+        auxFlow
+    ) { core, filter, aux ->
         val filtered = if (core.isUnlocked) {
             VaultMemoOrganizer.filterAndSort(
                 memos = core.decryptedMemos,
@@ -150,8 +181,10 @@ class VaultViewModel(
             isInitialized = core.meta.isInitialized,
             authMode = core.meta.authMode,
             isUnlocked = core.isUnlocked,
-            isBusy = busy,
-            pendingRecoveryCodeToConfirm = pendingCode,
+            isBusy = aux.isBusy,
+            suppressAutoPrompt = aux.suppressAutoPrompt,
+            pendingRecoveryCodeToConfirm = aux.pendingRecoveryCode,
+            pendingScmSummary = aux.pendingScmSummary,
             totalMemoCount = core.totalCount,
             memoCountsBySubscription = core.countsBySub,
             allDecryptedMemos = core.decryptedMemos,
@@ -223,7 +256,7 @@ class VaultViewModel(
 
     fun initializeWithSystemCredential() {
         viewModelScope.launch {
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val (dek, recoveryCode) = withContext(Dispatchers.IO) {
                     container.vaultMetaDataStore.initializeNewVault(
@@ -235,11 +268,14 @@ class VaultViewModel(
                 } finally {
                     dek.fill(0)
                 }
-                pendingRecoveryCodeFlow.value = recoveryCode
-            } catch (e: Exception) {
+                auxFlow.value = auxFlow.value.copy(
+                    pendingRecoveryCode = recoveryCode,
+                    suppressAutoPrompt = false
+                )
+            } catch (_: Exception) {
                 _toastMessage.value = currentStrings().toastAuthFailed
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -251,7 +287,7 @@ class VaultViewModel(
                 onValidationError(strings.vaultPinErrFormat)
                 return@launch
             }
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val (dek, recoveryCode) = withContext(Dispatchers.IO) {
                     container.vaultMetaDataStore.initializeNewVault(
@@ -264,22 +300,31 @@ class VaultViewModel(
                 } finally {
                     dek.fill(0)
                 }
-                pendingRecoveryCodeFlow.value = recoveryCode
+                auxFlow.value = auxFlow.value.copy(
+                    pendingRecoveryCode = recoveryCode,
+                    suppressAutoPrompt = false
+                )
             } catch (e: Exception) {
                 onValidationError(e.message ?: strings.toastAuthFailed)
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
 
     fun acknowledgeRecoveryCodeSaved() {
-        pendingRecoveryCodeFlow.value = null
+        auxFlow.value = auxFlow.value.copy(pendingRecoveryCode = null)
+    }
+
+    fun consumeAutoPromptSuppression() {
+        if (auxFlow.value.suppressAutoPrompt) {
+            auxFlow.value = auxFlow.value.copy(suppressAutoPrompt = false)
+        }
     }
 
     fun onSystemCredentialAuthenticated() {
         viewModelScope.launch {
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val dek = withContext(Dispatchers.IO) {
                     container.vaultMetaDataStore.unwrapDekWithSystemKeystore()
@@ -289,10 +334,12 @@ class VaultViewModel(
                 } finally {
                     dek.fill(0)
                 }
-            } catch (e: Exception) {
+                auxFlow.value = auxFlow.value.copy(suppressAutoPrompt = false)
+                reconcileOrphanBlobsIfIdle()
+            } catch (_: Exception) {
                 _toastMessage.value = currentStrings().toastAuthFailed
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -304,7 +351,7 @@ class VaultViewModel(
                 onError(strings.vaultPinErrFormat)
                 return@launch
             }
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val dek = withContext(Dispatchers.IO) {
                     container.vaultMetaDataStore.unwrapDekWithPin(pin)
@@ -314,13 +361,15 @@ class VaultViewModel(
                 } finally {
                     dek.fill(0)
                 }
+                auxFlow.value = auxFlow.value.copy(suppressAutoPrompt = false)
+                reconcileOrphanBlobsIfIdle()
             } catch (lockout: PinLockoutException) {
                 val secs = ((lockout.remainingMs + 999L) / 1_000L).toInt().coerceAtLeast(1)
                 onError(strings.vaultPinLockoutMessage(secs))
             } catch (_: Exception) {
                 onError(strings.toastAuthFailed)
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -338,7 +387,7 @@ class VaultViewModel(
                 onError(strings.vaultPinErrFormat)
                 return@launch
             }
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val newMode = if (useSystemLock) VaultAuthMode.SYSTEM_CREDENTIAL else VaultAuthMode.APP_PIN
                 val dek = withContext(Dispatchers.IO) {
@@ -353,12 +402,14 @@ class VaultViewModel(
                 } finally {
                     dek.fill(0)
                 }
+                auxFlow.value = auxFlow.value.copy(suppressAutoPrompt = false)
+                reconcileOrphanBlobsIfIdle()
                 _toastMessage.value = strings.toastRecoverySuccess
                 onSuccess()
             } catch (_: Exception) {
                 onError(strings.toastRecoveryInvalid)
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -366,18 +417,18 @@ class VaultViewModel(
     fun regenerateRecoveryCode() {
         viewModelScope.launch {
             if (!container.vaultSessionManager.isUnlocked.value) return@launch
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val newCode = withContext(Dispatchers.IO) {
                     container.vaultSessionManager.withDek { dek ->
                         container.vaultMetaDataStore.regenerateRecoveryCode(dek)
                     }
                 }
-                pendingRecoveryCodeFlow.value = newCode
+                auxFlow.value = auxFlow.value.copy(pendingRecoveryCode = newCode)
             } catch (_: Exception) {
                 _toastMessage.value = currentStrings().toastAuthFailed
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -385,7 +436,7 @@ class VaultViewModel(
     fun switchToSystemLock() {
         viewModelScope.launch {
             if (!container.vaultSessionManager.isUnlocked.value) return@launch
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 withContext(Dispatchers.IO) {
                     container.vaultSessionManager.withDek { dek ->
@@ -396,7 +447,7 @@ class VaultViewModel(
             } catch (_: Exception) {
                 _toastMessage.value = currentStrings().toastAuthFailed
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -404,6 +455,7 @@ class VaultViewModel(
     fun lockVaultNow(showToast: Boolean = true) {
         viewModelScope.launch {
             val wasUnlocked = container.vaultSessionManager.isUnlocked.value
+            auxFlow.value = auxFlow.value.copy(suppressAutoPrompt = true)
             container.vaultSessionManager.lockNow()
             if (wasUnlocked && showToast) {
                 _toastMessage.value = currentStrings().toastVaultLocked
@@ -413,8 +465,9 @@ class VaultViewModel(
 
     fun wipeAndResetVault(onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            busyFlow.value = true
+            updateBusy(true)
             try {
+                editorSessionHolder.clear()
                 container.vaultSessionManager.registerPreLockFlush(null)
                 container.vaultSessionManager.lockNow()
                 withContext(Dispatchers.IO) {
@@ -426,7 +479,26 @@ class VaultViewModel(
                 _toastMessage.value = currentStrings().toastVaultResetDone
                 onDone()
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
+            }
+        }
+    }
+
+    private fun reconcileOrphanBlobsIfIdle() {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (editorSessionHolder.currentSession() != null) return@launch
+            if (!container.vaultSessionManager.isUnlocked.value) return@launch
+            runCatching {
+                val memos = container.vaultSessionManager.withDek { dek ->
+                    container.vaultRepository.getAllDecryptedOnce(dek)
+                }
+                val referencedIds = memos.asSequence()
+                    .flatMap { it.attachments.asSequence() }
+                    .map { it.id }
+                    .toSet()
+                if (editorSessionHolder.currentSession() == null && container.vaultSessionManager.isUnlocked.value) {
+                    container.vaultBlobStore.deleteOrphanBlobs(referencedIds)
+                }
             }
         }
     }
@@ -471,8 +543,9 @@ class VaultViewModel(
                 onValidationError(strings.toastAuthFailed)
                 return@launch
             }
-            busyFlow.value = true
+            updateBusy(true)
             try {
+                editorSessionHolder.clear()
                 container.vaultSessionManager.registerPreLockFlush(null)
                 val finalTitle = draft.title.trim().ifEmpty { strings.vaultDraftFallbackTitle }
                 val memo = draftToDomainMemo(draft, fallbackTitle = finalTitle)
@@ -490,7 +563,7 @@ class VaultViewModel(
                 _toastMessage.value = strings.toastSaved(memo.publicZone.title)
                 onSaved(savedId)
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -531,7 +604,7 @@ class VaultViewModel(
 
     fun deleteMemo(memo: VaultMemo, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 withContext(Dispatchers.IO) {
                     container.vaultRepository.deleteMemo(memo.id)
@@ -547,7 +620,7 @@ class VaultViewModel(
                 _toastMessage.value = currentStrings().toastDeleted(memo.publicZone.title)
                 onDeleted()
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -589,6 +662,7 @@ class VaultViewModel(
 
     fun prepareDarkroomCameraTarget(context: Context): Pair<File, Uri> {
         val tempFile = container.vaultBlobStore.newPrivateCameraTempFile()
+        editorSessionHolder.setPendingCameraPath(tempFile.absolutePath)
         val authority = "${context.packageName}.fileprovider"
         val uri = FileProvider.getUriForFile(context, authority, tempFile)
         container.vaultSessionManager.suppressAutoLockForSystemUi()
@@ -597,26 +671,33 @@ class VaultViewModel(
 
     fun handleDarkroomCameraResult(
         captured: Boolean,
-        tempFile: File?,
+        explicitTempFile: File? = null,
         onAdded: (MemoAttachmentMeta) -> Unit
     ) {
-        if (tempFile == null) return
+        val resolvedFile = explicitTempFile
+            ?: editorSessionHolder.consumePendingCameraPath()?.let(::File)
+            ?: return
+        editorSessionHolder.setPendingCameraPath(null)
         viewModelScope.launch {
-            if (!captured || !tempFile.exists() || tempFile.length() == 0L) {
-                withContext(Dispatchers.IO) { VaultFileShredder.shredAndDelete(tempFile) }
+            if (!captured || !resolvedFile.exists() || resolvedFile.length() == 0L) {
+                withContext(Dispatchers.IO) { VaultFileShredder.shredAndDelete(resolvedFile) }
                 return@launch
             }
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val meta = withContext(Dispatchers.IO) {
                     try {
-                        val rawBytes = tempFile.readBytes()
+                        val rawBytes = resolvedFile.readBytes()
                         val normalized = normalizeCameraJpegBytes(rawBytes)
                         rawBytes.fill(0)
                         val attId = UUID.randomUUID().toString()
                         try {
                             container.vaultSessionManager.withDek { dek ->
                                 container.vaultBlobStore.importPlainBytes(normalized, dek, attId)
+                            }
+                            if (!container.vaultSessionManager.isUnlocked.value) {
+                                container.vaultBlobStore.deleteBlob(attId)
+                                return@withContext null
                             }
                             val now = System.currentTimeMillis()
                             MemoAttachmentMeta(
@@ -633,16 +714,20 @@ class VaultViewModel(
                             normalized.fill(0)
                         }
                     } finally {
-                        VaultFileShredder.shredAndDelete(tempFile)
+                        VaultFileShredder.shredAndDelete(resolvedFile)
                     }
                 }
-                onAdded(meta)
+                if (meta != null && container.vaultSessionManager.isUnlocked.value) {
+                    onAdded(meta)
+                } else if (meta != null) {
+                    withContext(Dispatchers.IO) { container.vaultBlobStore.deleteBlob(meta.id) }
+                }
             } catch (_: AttachmentTooLargeException) {
                 _toastMessage.value = currentStrings().vaultErrFileTooLarge
             } catch (e: Exception) {
                 _toastMessage.value = e.message ?: currentStrings().toastAuthFailed
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -656,7 +741,7 @@ class VaultViewModel(
         viewModelScope.launch {
             val strings = currentStrings()
             if (!container.vaultSessionManager.isUnlocked.value) return@launch
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val meta = withContext(Dispatchers.IO) {
                     val resolver = context.contentResolver
@@ -704,6 +789,10 @@ class VaultViewModel(
                         container.vaultSessionManager.withDek { dek ->
                             container.vaultBlobStore.importPlainBytes(bytes, dek, attId)
                         }
+                        if (!container.vaultSessionManager.isUnlocked.value) {
+                            container.vaultBlobStore.deleteBlob(attId)
+                            return@withContext null
+                        }
                         MemoAttachmentMeta(
                             id = attId,
                             displayName = displayName,
@@ -718,16 +807,20 @@ class VaultViewModel(
                         bytes.fill(0)
                     }
                 }
-                onAdded(meta)
-                if (fromGallery) {
-                    _toastMessage.value = strings.vaultGalleryDeleteHint
+                if (meta != null && container.vaultSessionManager.isUnlocked.value) {
+                    onAdded(meta)
+                    if (fromGallery) {
+                        _toastMessage.value = strings.vaultGalleryDeleteHint
+                    }
+                } else if (meta != null) {
+                    withContext(Dispatchers.IO) { container.vaultBlobStore.deleteBlob(meta.id) }
                 }
             } catch (_: AttachmentTooLargeException) {
                 _toastMessage.value = strings.vaultErrFileTooLarge
             } catch (e: Exception) {
                 _toastMessage.value = e.message ?: strings.toastImportFailed("IO")
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
@@ -776,8 +869,9 @@ class VaultViewModel(
 
     suspend fun prepareTempPdfFile(attachment: MemoAttachmentMeta): Result<File> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                container.vaultSessionManager.withDek { dek ->
+            var created: File? = null
+            try {
+                val file = container.vaultSessionManager.withDek { dek ->
                     container.vaultBlobStore.decryptToPrivateTempFile(
                         attachmentId = attachment.id,
                         fileName = attachment.displayName,
@@ -785,21 +879,21 @@ class VaultViewModel(
                         dek = dek
                     )
                 }
+                created = file
+                coroutineContext.ensureActive()
+                Result.success(file)
+            } catch (t: Throwable) {
+                VaultFileShredder.shredAndDelete(created)
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                Result.failure(t)
             }
         }
-
-    fun shredTempFileAsync(file: File?) {
-        if (file == null) return
-        viewModelScope.launch(Dispatchers.IO) {
-            VaultFileShredder.shredAndDelete(file)
-        }
-    }
 
     fun openAttachmentInExternalApp(context: Context, attachment: MemoAttachmentMeta) {
         viewModelScope.launch {
             val strings = currentStrings()
             if (!container.vaultSessionManager.isUnlocked.value) return@launch
-            busyFlow.value = true
+            updateBusy(true)
             try {
                 val tempFile = withContext(Dispatchers.IO) {
                     container.vaultSessionManager.withDek { dek ->
@@ -828,12 +922,12 @@ class VaultViewModel(
             } catch (e: Exception) {
                 _toastMessage.value = e.message ?: strings.vaultViewerExternalNoAppToast
             } finally {
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
 
-    // --- .scm Full Encrypted Backup Export & Import ---
+    // --- .scm Full Encrypted Backup Export & Constant-Memory Atomic Import ---
 
     fun exportScmBackup(
         context: Context,
@@ -846,7 +940,7 @@ class VaultViewModel(
                 _toastMessage.value = strings.settingsScmNeedUnlockHint
                 return@launch
             }
-            busyFlow.value = true
+            updateBusy(true)
             val passChars = passphrase.toCharArray()
             try {
                 withContext(Dispatchers.IO) {
@@ -874,16 +968,15 @@ class VaultViewModel(
                 _toastMessage.value = strings.toastScmFailed(e.message ?: "IO")
             } finally {
                 passChars.fill('\u0000')
-                busyFlow.value = false
+                updateBusy(false)
             }
         }
     }
 
-    fun parseScmBackupForImport(
+    fun verifyScmBackupForImport(
         context: Context,
         sourceUri: Uri,
-        passphrase: String,
-        onParsed: (ScmImportBundle) -> Unit
+        passphrase: String
     ) {
         viewModelScope.launch {
             val strings = currentStrings()
@@ -896,88 +989,145 @@ class VaultViewModel(
                 _toastMessage.value = strings.settingsScmNeedUnlockHint
                 return@launch
             }
-            busyFlow.value = true
-            val passChars = passphrase.toCharArray()
+            clearPendingScmSecrets()
+            updateBusy(true)
+            val verifyChars = passphrase.toCharArray()
             try {
-                val bundle = withContext(Dispatchers.IO) {
+                val summary = withContext(Dispatchers.IO) {
                     val stream = context.contentResolver.openInputStream(sourceUri)
                         ?: throw IllegalStateException("Unable to open selected .scm file")
                     stream.use { input ->
-                        ScmBackupManager.importScm(input, passChars).getOrThrow()
+                        ScmBackupManager.verifyAndSummarizeScm(input, verifyChars).getOrThrow()
                     }
                 }
-                onParsed(bundle)
+                if (!container.vaultSessionManager.isUnlocked.value) {
+                    _toastMessage.value = strings.settingsScmNeedUnlockHint
+                    return@launch
+                }
+                synchronized(pendingScmLock) {
+                    pendingScmSourceUri = sourceUri
+                    pendingScmPassChars = passphrase.toCharArray()
+                }
+                auxFlow.value = auxFlow.value.copy(pendingScmSummary = summary)
             } catch (e: Exception) {
                 _toastMessage.value = strings.toastScmFailed(e.message ?: "Verify failed")
             } finally {
-                passChars.fill('\u0000')
-                busyFlow.value = false
+                verifyChars.fill('\u0000')
+                updateBusy(false)
             }
         }
     }
 
-    fun commitScmImport(
-        bundle: ScmImportBundle,
+    fun cancelPendingScmImport() {
+        clearPendingScmSecrets()
+        auxFlow.value = auxFlow.value.copy(pendingScmSummary = null)
+    }
+
+    fun commitPendingScmImport(
+        context: Context,
         overwriteAll: Boolean
     ) {
         viewModelScope.launch {
             val strings = currentStrings()
-            if (!container.vaultSessionManager.isUnlocked.value) {
-                _toastMessage.value = strings.settingsScmNeedUnlockHint
-                return@launch
+            val (sourceUri, passChars) = synchronized(pendingScmLock) {
+                val u = pendingScmSourceUri
+                val p = pendingScmPassChars
+                pendingScmSourceUri = null
+                pendingScmPassChars = null
+                u to p
             }
-            busyFlow.value = true
+            auxFlow.value = auxFlow.value.copy(pendingScmSummary = null)
+            if (sourceUri == null || passChars == null) return@launch
+
+            updateBusy(true)
             try {
-                val workingBundle = if (overwriteAll) {
-                    bundle
-                } else {
-                    ScmBackupManager.remapAttachmentIdsForMerge(bundle)
+                val dekSnapshot = try {
+                    container.vaultSessionManager.withDek { it.copyOf() }
+                } catch (_: IllegalStateException) {
+                    _toastMessage.value = strings.settingsScmNeedUnlockHint
+                    return@launch
                 }
-                withContext(Dispatchers.IO) {
-                    if (overwriteAll) {
-                        container.repository.replaceAll(emptyList())
-                        container.vaultRepository.wipeAll()
-                        container.vaultBlobStore.wipeAllBlobs()
-                    }
-                    val exportKeyToNewSubId = LinkedHashMap<Int, Long>()
-                    for (subRec in workingBundle.subscriptions) {
-                        val insertedId = container.repository.upsert(subRec.subscription.copy(id = 0L))
-                        exportKeyToNewSubId[subRec.exportKey] = insertedId
-                    }
-                    container.vaultSessionManager.withDek { dek ->
-                        for ((attId, plainBytes) in workingBundle.blobs) {
-                            try {
-                                container.vaultBlobStore.importPlainBytes(plainBytes, dek, attId)
-                            } finally {
-                                plainBytes.fill(0)
+
+                try {
+                    val counts = withContext(Dispatchers.IO) {
+                        // Step 1: Stream & authenticate entire archive while staging new <freshUuid>.enc blobs directly to disk.
+                        // Existing user subscriptions, memos, and pre-existing .enc blobs remain 100% untouched if this fails!
+                        val stagedBundle = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                            ScmBackupManager.stageImportIntoBlobStore(
+                                input = input,
+                                passphrase = passChars,
+                                blobStore = container.vaultBlobStore,
+                                dek = dekSnapshot
+                            ).getOrThrow()
+                        } ?: throw IllegalStateException("Unable to re-open selected .scm file")
+
+                        val newlyStagedIds = stagedBundle.memos.asSequence()
+                            .flatMap { it.memo.attachments.asSequence() }
+                            .map { it.id }
+                            .toSet()
+
+                        try {
+                            val exportKeyToNewSubId = LinkedHashMap<Int, Long>()
+                            if (overwriteAll) {
+                                val normalizedSubs = stagedBundle.subscriptions.map {
+                                    it.subscription.copy(id = 0L)
+                                }
+                                val insertedIds = container.repository.replaceAllAndReturnIds(normalizedSubs)
+                                stagedBundle.subscriptions.forEachIndexed { idx, rec ->
+                                    insertedIds.getOrNull(idx)?.let { newId ->
+                                        exportKeyToNewSubId[rec.exportKey] = newId
+                                    }
+                                }
+                                val memosToReplace = stagedBundle.memos.map { memoRec ->
+                                    memoRec.memo.copy(
+                                        id = 0L,
+                                        linkedSubscriptionId = memoRec.linkedSubscriptionExportKey?.let {
+                                            exportKeyToNewSubId[it]
+                                        }
+                                    )
+                                }
+                                container.vaultRepository.replaceAllMemos(memosToReplace, dekSnapshot)
+                                // Only after Room transactions succeed, garbage-collect superseded .enc blobs
+                                container.vaultBlobStore.deleteOrphanBlobs(newlyStagedIds)
+                            } else {
+                                for (subRec in stagedBundle.subscriptions) {
+                                    val insertedId = container.repository.upsert(subRec.subscription.copy(id = 0L))
+                                    exportKeyToNewSubId[subRec.exportKey] = insertedId
+                                }
+                                for (memoRec in stagedBundle.memos) {
+                                    val remappedSubId = memoRec.linkedSubscriptionExportKey?.let {
+                                        exportKeyToNewSubId[it]
+                                    }
+                                    container.vaultRepository.saveMemo(
+                                        memo = memoRec.memo.copy(
+                                            id = 0L,
+                                            linkedSubscriptionId = remappedSubId
+                                        ),
+                                        dek = dekSnapshot
+                                    )
+                                }
                             }
-                        }
-                        for (memoRec in workingBundle.memos) {
-                            val remappedSubId = memoRec.linkedSubscriptionExportKey?.let {
-                                exportKeyToNewSubId[it]
+                            container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+                            stagedBundle.subscriptions.size to stagedBundle.memos.size
+                        } catch (dbErr: Throwable) {
+                            for (stagedId in newlyStagedIds) {
+                                runCatching { container.vaultBlobStore.deleteBlob(stagedId) }
                             }
-                            container.vaultRepository.saveMemo(
-                                memo = memoRec.memo.copy(
-                                    id = 0L,
-                                    linkedSubscriptionId = remappedSubId
-                                ),
-                                dek = dek
-                            )
+                            throw dbErr
                         }
                     }
-                    container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+                    synchronized(thumbnailCache) {
+                        thumbnailCache.evictAll()
+                    }
+                    _toastMessage.value = strings.toastScmImportSuccess(counts.first, counts.second)
+                } finally {
+                    dekSnapshot.fill(0)
                 }
-                synchronized(thumbnailCache) {
-                    thumbnailCache.evictAll()
-                }
-                _toastMessage.value = strings.toastScmImportSuccess(
-                    workingBundle.subscriptions.size,
-                    workingBundle.memos.size
-                )
             } catch (e: Exception) {
                 _toastMessage.value = strings.toastScmFailed(e.message ?: "Import failed")
             } finally {
-                busyFlow.value = false
+                passChars.fill('\u0000')
+                updateBusy(false)
             }
         }
     }

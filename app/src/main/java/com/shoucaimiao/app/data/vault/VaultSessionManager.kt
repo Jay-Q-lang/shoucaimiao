@@ -1,14 +1,19 @@
 package com.shoucaimiao.app.data.vault
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.CopyOnWriteArrayList
 
 class VaultSessionManager(
     private val onShredTempFiles: () -> Unit = {}
 ) {
     private val lock = Any()
+    private val lockMutex = Mutex()
     private var activeDek: ByteArray? = null
 
     private val _isUnlocked = MutableStateFlow(false)
@@ -81,33 +86,47 @@ class VaultSessionManager(
         return elapsed >= graceSeconds * 1_000L
     }
 
-    suspend fun lockNow() {
-        val flushHandler = preLockFlushHandler
-        val flushKeyCopy: ByteArray? = synchronized(lock) {
-            activeDek?.copyOf()
-        }
-        if (flushHandler != null && flushKeyCopy != null) {
-            try {
-                runCatching { flushHandler.invoke(flushKeyCopy) }
-            } finally {
-                flushKeyCopy.fill(0)
-            }
-        } else {
-            flushKeyCopy?.fill(0)
-        }
+    fun shouldLockImmediatelyOnStop(
+        graceSeconds: Int,
+        nowElapsedMs: Long = monotonicNowMs()
+    ): Boolean {
+        if (!_isUnlocked.value || graceSeconds > 0) return false
+        val suppressDeadline = suppressUntilElapsedMs
+        return !(suppressDeadline > 0L && nowElapsedMs <= suppressDeadline)
+    }
 
-        val wasUnlocked: Boolean
-        synchronized(lock) {
-            wasUnlocked = activeDek != null || _isUnlocked.value
-            activeDek?.fill(0)
-            activeDek = null
-            _isUnlocked.value = false
-            suppressUntilElapsedMs = 0L
-        }
-        runCatching { onShredTempFiles() }
-        if (wasUnlocked) {
-            for (listener in onLockedListeners) {
-                runCatching { listener() }
+    suspend fun lockNow() {
+        lockMutex.withLock {
+            val flushHandler = preLockFlushHandler
+            preLockFlushHandler = null
+            val flushKeyCopy: ByteArray? = synchronized(lock) {
+                activeDek?.copyOf()
+            }
+            if (flushHandler != null && flushKeyCopy != null) {
+                try {
+                    runCatching { flushHandler.invoke(flushKeyCopy) }
+                } finally {
+                    flushKeyCopy.fill(0)
+                }
+            } else {
+                flushKeyCopy?.fill(0)
+            }
+
+            val wasUnlocked: Boolean
+            synchronized(lock) {
+                wasUnlocked = activeDek != null || _isUnlocked.value
+                activeDek?.fill(0)
+                activeDek = null
+                _isUnlocked.value = false
+                suppressUntilElapsedMs = 0L
+            }
+            withContext(Dispatchers.IO) {
+                runCatching { onShredTempFiles() }
+            }
+            if (wasUnlocked) {
+                for (listener in onLockedListeners) {
+                    runCatching { listener() }
+                }
             }
         }
     }

@@ -94,6 +94,22 @@ class VaultRepository(
         dao.deleteById(id)
     }
 
+    suspend fun replaceAllMemos(memos: List<VaultMemo>, dek: ByteArray) {
+        val entities = memos.map { memo ->
+            val encrypted = VaultPayloadCodec.encodeAndEncrypt(memo.toPayloadV1(), dek)
+            VaultMemoEntity(
+                id = 0L,
+                linkedSubscriptionId = memo.linkedSubscriptionId,
+                isPinned = memo.isPinned,
+                attachmentCount = memo.attachments.size,
+                createdAtEpochMs = memo.createdAtEpochMs,
+                updatedAtEpochMs = memo.updatedAtEpochMs,
+                encryptedPayload = encrypted
+            )
+        }
+        dao.replaceAllEntities(entities)
+    }
+
     suspend fun wipeAll() {
         dao.deleteAll()
     }

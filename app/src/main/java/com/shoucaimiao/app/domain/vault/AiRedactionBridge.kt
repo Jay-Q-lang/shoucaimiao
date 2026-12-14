@@ -40,8 +40,9 @@ object LocalRedactor {
     )
     private val CARD_OR_ID_REGEX = Regex("(?<![+\\d])(?:\\d[ -]?){12,18}\\d(?!\\d)")
     private val PHONE_REGEX = Regex(
-        "(?:\\+\\d{1,3}[\\s-]?\\d{3,4}[\\s-]?\\d{4}(?:[\\s-]?\\d{2,4})?|(?<!\\d)1[3-9]\\d[\\s-]?\\d{4}[\\s-]?\\d{4}(?!\\d))"
+        "(?:\\+\\d{1,3}(?:[ \\t-]\\d{1,4}){2,4}(?!\\d)|(?<!\\d)1[3-9]\\d(?:[ \\t-]?\\d{4}){2}(?!\\d))"
     )
+    private val PLACEHOLDER_REGEX = Regex("\\[(?:EMAIL|TOKEN|ID|PHONE)_\\d+]")
 
     fun sanitize(memo: VaultMemo): RedactionResult {
         val forwardMap = LinkedHashMap<String, String>() // original -> placeholder
@@ -73,7 +74,10 @@ object LocalRedactor {
                 val digitCount = candidate.count { it.isDigit() }
                 digitCount in 13..19
             }
-            current = replaceWithTag(current, PHONE_REGEX, "PHONE")
+            current = replaceWithTag(current, PHONE_REGEX, "PHONE") { candidate ->
+                val digits = candidate.count { it.isDigit() }
+                digits in 8..15
+            }
             return current
         }
 
@@ -99,10 +103,8 @@ object LocalRedactor {
 
     fun restore(redactedText: String, placeholderMap: Map<String, String>): String {
         if (placeholderMap.isEmpty() || redactedText.isEmpty()) return redactedText
-        var result = redactedText
-        for ((placeholder, original) in placeholderMap.entries.sortedByDescending { it.key.length }) {
-            result = result.replace(placeholder, original)
+        return PLACEHOLDER_REGEX.replace(redactedText) { match ->
+            placeholderMap[match.value] ?: match.value
         }
-        return result
     }
 }

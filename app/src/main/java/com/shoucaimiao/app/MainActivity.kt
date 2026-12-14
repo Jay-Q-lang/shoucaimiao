@@ -142,7 +142,15 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
-            backgroundedAtMonotonicMs = VaultSessionManager.monotonicNowMs()
+            val nowMs = VaultSessionManager.monotonicNowMs()
+            backgroundedAtMonotonicMs = nowMs
+            val graceSec = viewModel.uiState.value.settings.vaultGraceTimeoutSeconds
+            if (appContainer.vaultSessionManager.shouldLockImmediatelyOnStop(graceSec, nowMs)) {
+                backgroundedAtMonotonicMs = 0L
+                lifecycleScope.launch {
+                    appContainer.vaultSessionManager.lockNow()
+                }
+            }
         }
     }
 

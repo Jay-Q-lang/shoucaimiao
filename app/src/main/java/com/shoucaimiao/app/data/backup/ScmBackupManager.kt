@@ -95,6 +95,13 @@ data class ScmImportBundle(
     val blobs: Map<String, ByteArray>
 )
 
+data class ScmArchiveSummary(
+    val manifest: ScmManifestDto,
+    val subscriptionCount: Int,
+    val memoCount: Int,
+    val blobCount: Int
+)
+
 object ScmBackupManager {
 
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'C'.code.toByte(), 'M'.code.toByte(), '1'.code.toByte())
@@ -334,6 +341,74 @@ object ScmBackupManager {
                 )
             } finally {
                 derivedKey.fill(0)
+            }
+        }
+    }
+
+    /**
+     * Authenticates the entire `.scm` stream through its final chunk in constant ~2 MB memory
+     * without retaining any attachment bytes in heap.
+     */
+    fun verifyAndSummarizeScm(
+        input: InputStream,
+        passphrase: CharArray
+    ): Result<ScmArchiveSummary> {
+        var streamedBlobCount = 0
+        return importScm(
+            input = input,
+            passphrase = passphrase,
+            onBlobStreamed = { _, _ ->
+                streamedBlobCount++
+            }
+        ).map { bundle ->
+            ScmArchiveSummary(
+                manifest = bundle.manifest,
+                subscriptionCount = bundle.subscriptions.size,
+                memoCount = bundle.memos.size,
+                blobCount = streamedBlobCount
+            )
+        }
+    }
+
+    /**
+     * Streams & authenticates a `.scm` backup while encrypting each attachment directly into
+     * [blobStore] under a freshly minted UUID (never retaining attachment maps in memory).
+     * If authentication or I/O fails at any point, rolls back all newly staged `.enc` files
+     * while leaving pre-existing user `.enc` files untouched.
+     */
+    fun stageImportIntoBlobStore(
+        input: InputStream,
+        passphrase: CharArray,
+        blobStore: VaultBlobStore,
+        dek: ByteArray
+    ): Result<ScmImportBundle> {
+        val stagedIds = LinkedHashSet<String>()
+        val idMapping = LinkedHashMap<String, String>()
+        return runCatching {
+            val rawBundle = importScm(
+                input = input,
+                passphrase = passphrase,
+                onBlobStreamed = { oldId, plainBytes ->
+                    val freshId = idMapping.getOrPut(oldId) { UUID.randomUUID().toString() }
+                    stagedIds.add(freshId)
+                    blobStore.importPlainBytes(plainBytes, dek, freshId)
+                }
+            ).getOrThrow()
+
+            val remappedMemos = rawBundle.memos.map { rec ->
+                val updatedAttachments = rec.memo.attachments.map { att ->
+                    val freshId = idMapping[att.id] ?: UUID.randomUUID().toString()
+                    att.copy(id = freshId)
+                }
+                rec.copy(memo = rec.memo.copy(attachments = updatedAttachments))
+            }
+            rawBundle.copy(
+                memos = remappedMemos,
+                blobs = emptyMap()
+            )
+        }.onFailure {
+            for (stagedId in stagedIds) {
+                runCatching { blobStore.deleteBlob(stagedId) }
             }
         }
     }

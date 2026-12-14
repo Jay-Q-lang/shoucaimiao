@@ -29,6 +29,8 @@ fun VaultRootScreen(
             VaultLockScreen(
                 authMode = vaultState.authMode,
                 isBusy = vaultState.isBusy,
+                suppressInitialAutoPrompt = vaultState.suppressAutoPrompt,
+                onConsumeAutoPromptSuppression = vaultViewModel::consumeAutoPromptSuppression,
                 onSystemAuthenticated = vaultViewModel::onSystemCredentialAuthenticated,
                 onUnlockWithPin = vaultViewModel::unlockWithAppPin,
                 onRecoverWithCode = vaultViewModel::recoverWithEmergencyCode,

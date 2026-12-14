@@ -88,50 +88,71 @@ fun VaultEditorScreen(
         }
     }
 
-    val initialDraft = remember(existing?.id, template, preselectedSubscriptionId) {
+    val sessionKey = remember(existing?.id, template, preselectedSubscriptionId) {
         if (existing != null) {
-            VaultMemoDraft(
-                id = existing.id,
-                title = existing.publicZone.title,
-                category = existing.publicZone.category,
-                isPinned = existing.isPinned,
-                linkedSubscriptionId = existing.linkedSubscriptionId,
-                tagsText = existing.publicZone.tags.joinToString(", "),
-                body = existing.publicZone.body,
-                secretFields = existing.secretZone.secretFields,
-                attachments = existing.attachments,
-                createdAtEpochMs = existing.createdAtEpochMs
-            )
+            "edit:${existing.id}"
         } else {
-            VaultMemoOrganizer.createFromTemplate(
-                template = template,
-                language = strings.language,
-                linkedSubscriptionId = preselectedSubscriptionId
-            )
+            "new:${template.name}:${preselectedSubscriptionId ?: -1L}"
         }
     }
 
-    var title by remember(initialDraft) { mutableStateOf(initialDraft.title) }
-    var category by remember(initialDraft) { mutableStateOf(initialDraft.category) }
-    var isPinned by remember(initialDraft) { mutableStateOf(initialDraft.isPinned) }
-    var linkedSubId by remember(initialDraft) { mutableStateOf(initialDraft.linkedSubscriptionId) }
-    var tagsText by remember(initialDraft) { mutableStateOf(initialDraft.tagsText) }
-    var body by remember(initialDraft) { mutableStateOf(initialDraft.body) }
-    val secretFields = remember(initialDraft) {
-        mutableStateListOf<SecretField>().apply { addAll(initialDraft.secretFields) }
-    }
-    val attachments = remember(initialDraft) {
-        mutableStateListOf<MemoAttachmentMeta>().apply { addAll(initialDraft.attachments) }
-    }
-
-    val originalAttachmentIds = remember(existing?.id) {
+    val originalIds = remember(existing?.id) {
         existing?.attachments?.map { it.id }?.toSet() ?: emptySet()
     }
-    val newlyAddedSessionBlobIds = remember(initialDraft) { mutableStateListOf<String>() }
-    val removedExistingBlobIds = remember(initialDraft) { mutableStateListOf<String>() }
+
+    val activeSession = remember(sessionKey) {
+        vaultViewModel.editorSessionHolder.getOrCreate(
+            sessionKey = sessionKey,
+            originalAttachmentIds = originalIds
+        ) {
+            if (existing != null) {
+                VaultMemoDraft(
+                    id = existing.id,
+                    title = existing.publicZone.title,
+                    category = existing.publicZone.category,
+                    isPinned = existing.isPinned,
+                    linkedSubscriptionId = existing.linkedSubscriptionId,
+                    tagsText = existing.publicZone.tags.joinToString(", "),
+                    body = existing.publicZone.body,
+                    secretFields = existing.secretZone.secretFields,
+                    attachments = existing.attachments,
+                    createdAtEpochMs = existing.createdAtEpochMs
+                )
+            } else {
+                VaultMemoOrganizer.createFromTemplate(
+                    template = template,
+                    language = strings.language,
+                    linkedSubscriptionId = preselectedSubscriptionId
+                )
+            }
+        }
+    }
+
+    val initialDraft = activeSession.initialDraft
+    val startDraft = activeSession.draft
+
+    var title by remember(sessionKey) { mutableStateOf(startDraft.title) }
+    var category by remember(sessionKey) { mutableStateOf(startDraft.category) }
+    var isPinned by remember(sessionKey) { mutableStateOf(startDraft.isPinned) }
+    var linkedSubId by remember(sessionKey) { mutableStateOf(startDraft.linkedSubscriptionId) }
+    var tagsText by remember(sessionKey) { mutableStateOf(startDraft.tagsText) }
+    var body by remember(sessionKey) { mutableStateOf(startDraft.body) }
+    val secretFields = remember(sessionKey) {
+        mutableStateListOf<SecretField>().apply { addAll(startDraft.secretFields) }
+    }
+    val attachments = remember(sessionKey) {
+        mutableStateListOf<MemoAttachmentMeta>().apply { addAll(startDraft.attachments) }
+    }
+
+    val originalAttachmentIds = activeSession.originalAttachmentIds
+    val newlyAddedSessionBlobIds = remember(sessionKey) {
+        mutableStateListOf<String>().apply { addAll(activeSession.newlyAddedBlobIds) }
+    }
+    val removedExistingBlobIds = remember(sessionKey) {
+        mutableStateListOf<String>().apply { addAll(activeSession.removedExistingBlobIds) }
+    }
 
     var validationError by remember { mutableStateOf<String?>(null) }
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var savedExplicitly by remember { mutableStateOf(false) }
 
     fun snapshotCurrentDraft(): VaultMemoDraft = VaultMemoDraft(
@@ -146,6 +167,20 @@ fun VaultEditorScreen(
         attachments = attachments.toList(),
         createdAtEpochMs = initialDraft.createdAtEpochMs
     )
+
+    // Keep ViewModel-scoped session synced continuously so rotation / camera recreation never loses edits
+    LaunchedEffect(
+        title,
+        category,
+        isPinned,
+        linkedSubId,
+        tagsText,
+        body,
+        secretFields.toList(),
+        attachments.toList()
+    ) {
+        vaultViewModel.editorSessionHolder.updateDraft(snapshotCurrentDraft())
+    }
 
     val latestDraftProvider by rememberUpdatedState {
         if (savedExplicitly) {
@@ -180,7 +215,9 @@ fun VaultEditorScreen(
     fun discardAndExit() {
         savedExplicitly = true
         vaultViewModel.bindDirtyEditorDraftFlush(null)
-        for (uncommittedId in newlyAddedSessionBlobIds) {
+        val cleared = vaultViewModel.editorSessionHolder.clear()
+        val blobsToDrop = (newlyAddedSessionBlobIds.toSet() + (cleared?.newlyAddedBlobIds ?: emptyList()))
+        for (uncommittedId in blobsToDrop) {
             if (uncommittedId !in originalAttachmentIds) {
                 vaultViewModel.deleteUncommittedDraftBlob(uncommittedId)
             }
@@ -193,10 +230,9 @@ fun VaultEditorScreen(
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { captured ->
-        val file = pendingCameraFile
-        pendingCameraFile = null
-        vaultViewModel.handleDarkroomCameraResult(captured, file) { meta ->
+        vaultViewModel.handleDarkroomCameraResult(captured) { meta ->
             newlyAddedSessionBlobIds.add(meta.id)
+            vaultViewModel.editorSessionHolder.recordNewlyAddedBlob(meta.id)
             attachments.add(meta)
             validationError = null
         }
@@ -208,6 +244,7 @@ fun VaultEditorScreen(
         if (uri != null) {
             vaultViewModel.importAttachmentFromUri(context, uri, fromGallery = true) { meta ->
                 newlyAddedSessionBlobIds.add(meta.id)
+                vaultViewModel.editorSessionHolder.recordNewlyAddedBlob(meta.id)
                 attachments.add(meta)
                 validationError = null
             }
@@ -220,6 +257,7 @@ fun VaultEditorScreen(
         if (uri != null) {
             vaultViewModel.importAttachmentFromUri(context, uri, fromGallery = false) { meta ->
                 newlyAddedSessionBlobIds.add(meta.id)
+                vaultViewModel.editorSessionHolder.recordNewlyAddedBlob(meta.id)
                 attachments.add(meta)
                 validationError = null
             }
@@ -519,8 +557,7 @@ fun VaultEditorScreen(
                 ) {
                     FilledTonalButton(
                         onClick = {
-                            val (tmpFile, uri) = vaultViewModel.prepareDarkroomCameraTarget(context)
-                            pendingCameraFile = tmpFile
+                            val (_, uri) = vaultViewModel.prepareDarkroomCameraTarget(context)
                             cameraLauncher.launch(uri)
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
@@ -604,8 +641,10 @@ fun VaultEditorScreen(
                                             attachments.removeAt(idx)
                                             if (att.id in originalAttachmentIds) {
                                                 removedExistingBlobIds.add(att.id)
+                                                vaultViewModel.editorSessionHolder.recordRemovedExistingBlob(att.id)
                                             } else {
                                                 newlyAddedSessionBlobIds.remove(att.id)
+                                                vaultViewModel.editorSessionHolder.removeNewlyAddedBlobRecord(att.id)
                                                 vaultViewModel.deleteUncommittedDraftBlob(att.id)
                                             }
                                         }

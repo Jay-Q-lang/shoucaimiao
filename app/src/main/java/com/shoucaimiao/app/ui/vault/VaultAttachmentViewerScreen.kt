@@ -58,10 +58,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.shoucaimiao.app.data.vault.VaultFileShredder
 import com.shoucaimiao.app.domain.model.AttachmentKind
 import com.shoucaimiao.app.domain.model.MemoAttachmentMeta
 import com.shoucaimiao.app.ui.i18n.LocalAppStrings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -276,17 +280,45 @@ private fun InMemoryZoomImageViewer(
     }
 }
 
+private val pdfCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
 private class PdfSessionHandle(
     val tempFile: File,
-    val pfd: ParcelFileDescriptor,
-    val renderer: PdfRenderer,
-    val renderMutex: Mutex = Mutex()
+    private val pfd: ParcelFileDescriptor,
+    private val renderer: PdfRenderer,
+    private val renderMutex: Mutex = Mutex()
 ) {
-    val pageCount: Int get() = renderer.pageCount
+    private var isClosed: Boolean = false
+    val pageCount: Int = renderer.pageCount
 
-    fun close() {
-        runCatching { renderer.close() }
-        runCatching { pfd.close() }
+    suspend fun renderPageBitmap(pageIndex: Int): Bitmap? = withContext(Dispatchers.IO) {
+        renderMutex.withLock {
+            if (isClosed) return@withLock null
+            runCatching {
+                renderer.openPage(pageIndex).use { page ->
+                    val targetWidth = 1440
+                    val targetHeight = ((page.height.toFloat() / page.width.coerceAtLeast(1)) * targetWidth)
+                        .toInt()
+                        .coerceIn(200, 3200)
+                    val bmp = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bmp
+                }
+            }.getOrNull()
+        }
+    }
+
+    fun closeAndShredAsync() {
+        pdfCleanupScope.launch {
+            renderMutex.withLock {
+                if (isClosed) return@withLock
+                isClosed = true
+                runCatching { renderer.close() }
+                runCatching { pfd.close() }
+                VaultFileShredder.shredAndDelete(tempFile)
+            }
+        }
     }
 }
 
@@ -298,33 +330,44 @@ private fun InAppPdfViewer(
     val strings = LocalAppStrings.current
     var pdfHandle by remember(attachment.id) { mutableStateOf<PdfSessionHandle?>(null) }
     var loadError by remember(attachment.id) { mutableStateOf<String?>(null) }
+    var disposed by remember(attachment.id) { mutableStateOf(false) }
+
+    DisposableEffect(attachment.id) {
+        disposed = false
+        onDispose {
+            disposed = true
+            val active = pdfHandle
+            pdfHandle = null
+            active?.closeAndShredAsync()
+        }
+    }
 
     LaunchedEffect(attachment.id) {
         val fileRes = vaultViewModel.prepareTempPdfFile(attachment)
         fileRes.onSuccess { file ->
-            runCatching {
-                val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                val renderer = PdfRenderer(pfd)
-                PdfSessionHandle(tempFile = file, pfd = pfd, renderer = renderer)
-            }.onSuccess { handle ->
-                pdfHandle = handle
+            val opened = withContext(Dispatchers.IO) {
+                var pfd: ParcelFileDescriptor? = null
+                try {
+                    pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    val renderer = PdfRenderer(pfd)
+                    Result.success(PdfSessionHandle(tempFile = file, pfd = pfd, renderer = renderer))
+                } catch (t: Throwable) {
+                    runCatching { pfd?.close() }
+                    VaultFileShredder.shredAndDelete(file)
+                    Result.failure(t)
+                }
+            }
+            opened.onSuccess { handle ->
+                if (disposed) {
+                    handle.closeAndShredAsync()
+                } else {
+                    pdfHandle = handle
+                }
             }.onFailure { e ->
-                vaultViewModel.shredTempFileAsync(file)
                 loadError = e.message ?: "PDF Error"
             }
         }.onFailure { e ->
             loadError = e.message ?: "PDF Error"
-        }
-    }
-
-    DisposableEffect(attachment.id) {
-        onDispose {
-            val active = pdfHandle
-            pdfHandle = null
-            if (active != null) {
-                active.close()
-                vaultViewModel.shredTempFileAsync(active.tempFile)
-            }
         }
     }
 
@@ -384,22 +427,7 @@ private fun PdfSinglePageCard(
     pageLabel: String
 ) {
     val pageBitmap by produceState<Bitmap?>(initialValue = null, handle, pageIndex) {
-        value = withContext(Dispatchers.IO) {
-            handle.renderMutex.withLock {
-                runCatching {
-                    handle.renderer.openPage(pageIndex).use { page ->
-                        val targetWidth = 1440
-                        val targetHeight = ((page.height.toFloat() / page.width.coerceAtLeast(1)) * targetWidth)
-                            .toInt()
-                            .coerceIn(200, 3200)
-                        val bmp = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                        bmp.eraseColor(android.graphics.Color.WHITE)
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        bmp
-                    }
-                }.getOrNull()
-            }
-        }
+        value = handle.renderPageBitmap(pageIndex)
     }
 
     Surface(

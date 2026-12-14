@@ -215,5 +215,53 @@ class VaultBlobAndScmBackupTest {
         assertNotEquals(newIdA, newIdB)
         assertArrayEquals(blob1, remapped1.blobs.getValue(newIdA))
         assertArrayEquals(blob1, remapped2.blobs.getValue(newIdB))
+
+        // 6. Constant-memory summary verification & atomic staged blob import (rolls back staged blobs on failure without touching existing blobs)
+        val summary = ScmBackupManager.verifyAndSummarizeScm(
+            input = ByteArrayInputStream(scmBytes),
+            passphrase = "Correct-Horse-Battery-99".toCharArray()
+        ).getOrThrow()
+        assertEquals(1, summary.subscriptionCount)
+        assertEquals(2, summary.memoCount)
+        assertEquals(2, summary.blobCount)
+
+        val tamperedSummary = ScmBackupManager.verifyAndSummarizeScm(
+            input = ByteArrayInputStream(tampered),
+            passphrase = "Correct-Horse-Battery-99".toCharArray()
+        )
+        assertTrue("Summary verification must authenticate every chunk through EOF", tamperedSummary.isFailure)
+
+        val filesDir = tempFolder.newFolder("atomic_files")
+        val cacheDir = tempFolder.newFolder("atomic_cache")
+        val blobStore = VaultBlobStore(filesDir, cacheDir)
+        val dek = VaultCryptoEngine.generateDek()
+        val existingPreImportBlob = blobStore.importPlainBytes("EXISTING_USER_PHOTO".encodeToByteArray(), dek, "existing-keep-1")
+
+        // Attempting staged import from corrupted stream fails AND preserves existing user blob untouched with zero leaked staged files
+        val failedStage = ScmBackupManager.stageImportIntoBlobStore(
+            input = ByteArrayInputStream(tampered),
+            passphrase = "Correct-Horse-Battery-99".toCharArray(),
+            blobStore = blobStore,
+            dek = dek
+        )
+        assertTrue(failedStage.isFailure)
+        assertTrue("Existing user blob must survive failed overwrite import", existingPreImportBlob.exists())
+        assertEquals(
+            "Failed staged import must clean up any partially written new blobs",
+            setOf("existing-keep-1.enc"),
+            File(filesDir, VaultBlobStore.BLOBS_SUBDIR).listFiles()?.map { it.name }?.toSet()
+        )
+
+        // Successful staged import writes fresh attachment UUIDs directly to disk with zero heap map retention
+        val stagedOk = ScmBackupManager.stageImportIntoBlobStore(
+            input = ByteArrayInputStream(scmBytes),
+            passphrase = "Correct-Horse-Battery-99".toCharArray(),
+            blobStore = blobStore,
+            dek = dek
+        ).getOrThrow()
+        assertTrue("Staged import must not retain plaintext blobs in memory map", stagedOk.blobs.isEmpty())
+        val stagedAtt1 = stagedOk.memos[0].memo.attachments[0].id
+        assertNotEquals("blob-id-1", stagedAtt1)
+        assertArrayEquals(blob1, blobStore.readDecryptedBytes(stagedAtt1, dek))
     }
 }

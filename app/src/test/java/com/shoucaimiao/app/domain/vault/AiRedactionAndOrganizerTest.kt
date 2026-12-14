@@ -100,6 +100,34 @@ class AiRedactionAndOrganizerTest {
     }
 
     @Test
+    fun `LocalRedactor preserves newlines between adjacent phone numbers and redacts US UK JP formats`() {
+        val multilineBody = """
+            港号：+852 9123 4567
+            13812345678
+            美区客服：+1 800-555-0199
+            英区客服：+44 20 7946 0958
+            日区客服：+81 3 1234 5678
+        """.trimIndent()
+        val memo = VaultMemo(
+            id = 99L,
+            createdAtEpochMs = 1_000L,
+            updatedAtEpochMs = 1_000L,
+            publicZone = MemoPublicZone(title = "多国号码测试", body = multilineBody)
+        )
+
+        val res = LocalRedactor.sanitize(memo)
+        val redacted = res.sanitized.redactedBody
+
+        // Must preserve exact line count (5 lines) and leak zero trailing digits of line-2 mobile number
+        assertEquals(5, redacted.lines().size)
+        assertFalse("Must not leak partial mobile suffix across newline: $redacted", redacted.contains("2345678"))
+        assertFalse("Must redact US toll-free: $redacted", redacted.contains("555-0199"))
+        assertFalse("Must redact UK phone: $redacted", redacted.contains("7946"))
+        assertFalse("Must redact JP phone: $redacted", redacted.contains("1234 5678"))
+        assertEquals(multilineBody, LocalRedactor.restore(redacted, res.placeholderMap))
+    }
+
+    @Test
     fun `VaultPayloadCodec encrypts memo payload leaving zero plaintext title or secret in SQLite blob`() {
         val dek = VaultCryptoEngine.generateDek()
         val payload = VaultMemoPayloadV1(

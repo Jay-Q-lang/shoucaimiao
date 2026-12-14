@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.BuildConfig
 import com.shoucaimiao.app.R
 import com.shoucaimiao.app.data.backup.BackupManager
-import com.shoucaimiao.app.data.backup.ScmImportBundle
 import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.model.AndroidOemResolver
@@ -122,7 +121,6 @@ fun SettingsScreen(
     var showScmExportPassDialog by remember { mutableStateOf(false) }
     var pendingScmExportPassphrase by remember { mutableStateOf<String?>(null) }
     var pendingScmImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    var pendingScmImportBundle by remember { mutableStateOf<ScmImportBundle?>(null) }
 
     val scmExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -715,27 +713,24 @@ fun SettingsScreen(
             onDismiss = { pendingScmImportUri = null },
             onConfirmPassphrase = { passphrase ->
                 pendingScmImportUri = null
-                vaultViewModel.parseScmBackupForImport(
+                vaultViewModel.verifyScmBackupForImport(
                     context = context,
                     sourceUri = targetUri,
-                    passphrase = passphrase,
-                    onParsed = { bundle ->
-                        pendingScmImportBundle = bundle
-                    }
+                    passphrase = passphrase
                 )
             }
         )
     }
 
-    if (pendingScmImportBundle != null) {
-        val bundle = pendingScmImportBundle!!
+    val scmSummary = vaultState.pendingScmSummary
+    if (scmSummary != null) {
         AlertDialog(
-            onDismissRequest = { pendingScmImportBundle = null },
+            onDismissRequest = { vaultViewModel.cancelPendingScmImport() },
             title = {
                 Text(
                     strings.settingsScmImportModeTitle(
-                        bundle.subscriptions.size,
-                        bundle.memos.size
+                        scmSummary.subscriptionCount,
+                        scmSummary.memoCount
                     )
                 )
             },
@@ -743,20 +738,18 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingScmImportBundle = null
-                        vaultViewModel.commitScmImport(bundle, overwriteAll = false)
+                        vaultViewModel.commitPendingScmImport(context, overwriteAll = false)
                     }
                 ) { Text(strings.settingsImportMergeBtn) }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { pendingScmImportBundle = null }) {
+                    TextButton(onClick = { vaultViewModel.cancelPendingScmImport() }) {
                         Text(strings.cancel)
                     }
                     TextButton(
                         onClick = {
-                            pendingScmImportBundle = null
-                            vaultViewModel.commitScmImport(bundle, overwriteAll = true)
+                            vaultViewModel.commitPendingScmImport(context, overwriteAll = true)
                         }
                     ) {
                         Text(strings.settingsImportOverwriteBtn, color = MaterialTheme.colorScheme.error)
