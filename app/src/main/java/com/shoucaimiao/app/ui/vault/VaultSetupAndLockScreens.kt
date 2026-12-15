@@ -64,7 +64,8 @@ fun VaultSetupScreen(
     isBusy: Boolean,
     onEnableWithSystemLock: () -> Unit,
     onEnableWithAppPin: (pin: String, onError: (String) -> Unit) -> Unit,
-    onSuppressAutoLock: () -> Unit
+    onSuppressAutoLock: () -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -132,7 +133,7 @@ fun VaultSetupScreen(
             if (deviceSecure) {
                 Button(
                     onClick = {
-                        val activity = context as? Activity
+                        val activity = VaultAuthenticator.findActivity(context)
                         if (activity != null) {
                             onSuppressAutoLock()
                             VaultAuthenticator.authenticateSystemCredential(
@@ -141,7 +142,11 @@ fun VaultSetupScreen(
                                 subtitle = strings.vaultLockedSubtitleSystem,
                                 legacyLauncher = { intent -> legacyAuthLauncher.launch(intent) },
                                 onSuccess = onEnableWithSystemLock,
-                                onError = {}
+                                onError = { err ->
+                                    if (!err.isNullOrBlank()) {
+                                        onShowMessage(err)
+                                    }
+                                }
                             )
                         }
                     },
@@ -228,7 +233,7 @@ fun VaultLockScreen(
     }
 
     fun triggerSystemUnlock() {
-        val activity = context as? Activity ?: return
+        val activity = VaultAuthenticator.findActivity(context) ?: return
         if (!VaultAuthenticator.isDeviceSecure(activity)) {
             onShowMessage(strings.vaultSetupNoSystemLockDesc)
             return
@@ -240,7 +245,11 @@ fun VaultLockScreen(
             subtitle = strings.vaultLockedSubtitleSystem,
             legacyLauncher = { intent -> legacyAuthLauncher.launch(intent) },
             onSuccess = onSystemAuthenticated,
-            onError = {}
+            onError = { err ->
+                if (!err.isNullOrBlank()) {
+                    onShowMessage(err)
+                }
+            }
         )
     }
 

@@ -21,7 +21,8 @@ fun VaultRootScreen(
                 isBusy = vaultState.isBusy,
                 onEnableWithSystemLock = vaultViewModel::initializeWithSystemCredential,
                 onEnableWithAppPin = vaultViewModel::initializeWithAppPin,
-                onSuppressAutoLock = vaultViewModel::suppressAutoLockForSystemUi
+                onSuppressAutoLock = vaultViewModel::suppressAutoLockForSystemUi,
+                onShowMessage = vaultViewModel::showMessage
             )
         }
 

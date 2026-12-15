@@ -2,6 +2,14 @@
 
 本文件记录「守财喵 / PennyCat」每个版本的主要变更，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
 
+## [0.1.4.1] - 2026-12-14
+### 修复（Fixed）
+- **修复点击「跟随手机锁屏开启保险箱」及系统锁屏解锁在 Android 10–15（含红米 K80 / HyperOS）闪退**：
+  - 在 `AndroidManifest.xml` 补齐原生 `BiometricPrompt` 必需的 `android.permission.USE_BIOMETRIC` 权限声明。
+  - 加固 `VaultAuthenticator`：新增 `ContextWrapper` 安全解包查找 `Activity`、外层异常捕获并自动降级至系统 `KeyguardManager.createConfirmDeviceCredentialIntent` 锁屏验证，并对非用户取消类的硬件/锁定错误给出明确提示。
+  - 在 `MainActivity` 使用 `ContextCompat.registerReceiver(..., RECEIVER_NOT_EXPORTED)` 注册息屏广播，进一步提升 Android 14/15 兼容性。
+  - 新增 `VaultManifestAndAuthTest` 回归单元测试（17 个测试套件共 72 项 JUnit 单元测试全部通过）。
+
 ## [0.1.4] - 2026-12-14
 ### 新增与升级（Added & Changed）
 - **私密备忘录保险箱（Encrypted Memo Vault）与五栏底部导航**：

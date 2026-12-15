@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- 多品牌 Android 桌面数字角标兼容声明（华为/荣耀/三星/OPPO/vivo 等，不支持的机型会自动忽略） -->
     <uses-permission android:name="com.huawei.android.launcher.permission.CHANGE_BADGE" />
