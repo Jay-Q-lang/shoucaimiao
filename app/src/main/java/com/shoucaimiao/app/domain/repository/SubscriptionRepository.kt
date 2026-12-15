@@ -11,4 +11,8 @@ interface SubscriptionRepository {
     suspend fun updateAll(subscriptions: List<Subscription>)
     suspend fun deleteById(id: Long)
     suspend fun replaceAll(subscriptions: List<Subscription>)
+    suspend fun replaceAllAndReturnIds(subscriptions: List<Subscription>): List<Long> {
+        replaceAll(subscriptions)
+        return getAllOnce().map { it.id }
+    }
 }

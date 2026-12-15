@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.BuildConfig
 import com.shoucaimiao.app.R
@@ -68,6 +69,8 @@ import com.shoucaimiao.app.domain.model.AndroidOemResolver
 import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.ui.MainUiState
+import com.shoucaimiao.app.ui.vault.VaultUiState
+import com.shoucaimiao.app.ui.vault.VaultViewModel
 import com.shoucaimiao.app.ui.i18n.LocalAppStrings
 import com.shoucaimiao.app.ui.theme.TABULAR_NUMS
 import com.shoucaimiao.app.ui.theme.paletteSwatchColors
@@ -86,12 +89,16 @@ private val RATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 @Composable
 fun SettingsScreen(
     uiState: MainUiState,
+    vaultState: VaultUiState,
+    vaultViewModel: VaultViewModel,
     onOpenHealthCheck: () -> Unit,
+    onNavigateToVault: () -> Unit,
     onUpdateReminderTime: (Int, Int) -> Unit,
     onSetDailySummaryEnabled: (Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetThemePalette: (ThemePalette) -> Unit,
     onSetAppLanguage: (AppLanguage) -> Unit,
+    onSetVaultGraceTimeout: (Int) -> Unit,
     onRefreshExchangeRates: () -> Unit,
     onImportSubscriptions: (List<Subscription>, Boolean) -> Unit,
     onShowMessage: (String) -> Unit
@@ -110,6 +117,28 @@ fun SettingsScreen(
 
     var showTimePicker by remember { mutableStateOf(false) }
     var pendingImportedList by remember { mutableStateOf<List<Subscription>?>(null) }
+
+    var showScmExportPassDialog by remember { mutableStateOf(false) }
+    var pendingScmExportPassphrase by remember { mutableStateOf<String?>(null) }
+    var pendingScmImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    val scmExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val pass = pendingScmExportPassphrase
+        pendingScmExportPassphrase = null
+        if (uri != null && !pass.isNullOrEmpty()) {
+            vaultViewModel.exportScmBackup(context, uri, pass)
+        }
+    }
+
+    val scmImportFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingScmImportUri = uri
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -467,6 +496,96 @@ fun SettingsScreen(
                 }
             }
 
+            // 5.5 Private Vault Auto-Lock & Full Encrypted .scm Backup
+            item(key = "vault_security_and_scm_section") {
+                SettingsGroupCard {
+                    Text(
+                        text = strings.settingsVaultSectionTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = strings.settingsVaultGraceDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (sec in listOf(0, 60, 300)) {
+                            androidx.compose.material3.FilterChip(
+                                selected = uiState.settings.vaultGraceTimeoutSeconds == sec,
+                                onClick = { onSetVaultGraceTimeout(sec) },
+                                label = { Text(strings.vaultGraceOptionLabel(sec)) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    androidx.compose.material3.HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = strings.settingsScmBackupTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = strings.settingsScmBackupDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                if (!vaultState.isInitialized) {
+                                    onShowMessage(strings.settingsScmNeedInitHint)
+                                    onNavigateToVault()
+                                } else if (!vaultState.isUnlocked) {
+                                    onShowMessage(strings.settingsScmNeedUnlockHint)
+                                    onNavigateToVault()
+                                } else {
+                                    showScmExportPassDialog = true
+                                }
+                            },
+                            enabled = !vaultState.isBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.settingsScmExportBtn)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (!vaultState.isInitialized) {
+                                    onShowMessage(strings.settingsScmNeedInitHint)
+                                    onNavigateToVault()
+                                } else if (!vaultState.isUnlocked) {
+                                    onShowMessage(strings.settingsScmNeedUnlockHint)
+                                    onNavigateToVault()
+                                } else {
+                                    vaultViewModel.suppressAutoLockForSystemUi()
+                                    scmImportFileLauncher.launch(arrayOf("*/*"))
+                                }
+                            },
+                            enabled = !vaultState.isBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.settingsScmImportBtn)
+                        }
+                    }
+                }
+            }
+
             // 6. Offline JSON Backup
             item(key = "backup_section") {
                 SettingsGroupCard {
@@ -474,6 +593,12 @@ fun SettingsScreen(
                         text = strings.settingsBackupTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = strings.settingsJsonBackupSubtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -567,6 +692,73 @@ fun SettingsScreen(
         )
     }
 
+    if (showScmExportPassDialog) {
+        ScmPassphraseDialog(
+            isExport = true,
+            onDismiss = { showScmExportPassDialog = false },
+            onConfirmPassphrase = { passphrase ->
+                showScmExportPassDialog = false
+                pendingScmExportPassphrase = passphrase
+                vaultViewModel.suppressAutoLockForSystemUi()
+                val dateTag = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                scmExportLauncher.launch("${strings.settingsScmFilePrefix}_$dateTag.scm")
+            }
+        )
+    }
+
+    if (pendingScmImportUri != null) {
+        val targetUri = pendingScmImportUri!!
+        ScmPassphraseDialog(
+            isExport = false,
+            onDismiss = { pendingScmImportUri = null },
+            onConfirmPassphrase = { passphrase ->
+                pendingScmImportUri = null
+                vaultViewModel.verifyScmBackupForImport(
+                    context = context,
+                    sourceUri = targetUri,
+                    passphrase = passphrase
+                )
+            }
+        )
+    }
+
+    val scmSummary = vaultState.pendingScmSummary
+    if (scmSummary != null) {
+        AlertDialog(
+            onDismissRequest = { vaultViewModel.cancelPendingScmImport() },
+            title = {
+                Text(
+                    strings.settingsScmImportModeTitle(
+                        scmSummary.subscriptionCount,
+                        scmSummary.memoCount
+                    )
+                )
+            },
+            text = { Text(strings.settingsImportDialogBody) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vaultViewModel.commitPendingScmImport(context, overwriteAll = false)
+                    }
+                ) { Text(strings.settingsImportMergeBtn) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { vaultViewModel.cancelPendingScmImport() }) {
+                        Text(strings.cancel)
+                    }
+                    TextButton(
+                        onClick = {
+                            vaultViewModel.commitPendingScmImport(context, overwriteAll = true)
+                        }
+                    ) {
+                        Text(strings.settingsImportOverwriteBtn, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        )
+    }
+
     if (pendingImportedList != null) {
         val list = pendingImportedList!!
         AlertDialog(
@@ -598,6 +790,77 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun ScmPassphraseDialog(
+    isExport: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmPassphrase: (String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var pass1 by remember { mutableStateOf("") }
+    var pass2 by remember { mutableStateOf("") }
+    var errText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                if (isExport) strings.settingsScmPassphraseExportTitle
+                else strings.settingsScmPassphraseImportTitle
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = strings.settingsScmPassphraseHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = pass1,
+                    onValueChange = { pass1 = it; errText = null },
+                    label = { Text(strings.settingsScmPassphraseLabel) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    isError = errText != null && !isExport,
+                    supportingText = if (!isExport && errText != null) ({ Text(errText!!) }) else null,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (isExport) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = pass2,
+                        onValueChange = { pass2 = it; errText = null },
+                        label = { Text(strings.settingsScmPassphraseConfirmLabel) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        isError = errText != null,
+                        supportingText = errText?.let { msg -> { Text(msg) } },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (pass1.length < 8) {
+                        errText = strings.settingsScmErrShortPass
+                    } else if (isExport && pass1 != pass2) {
+                        errText = strings.settingsScmErrMismatch
+                    } else {
+                        onConfirmPassphrase(pass1)
+                    }
+                }
+            ) { Text(strings.confirm) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
+        }
+    )
 }
 
 @Composable

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 仅暴露保险箱暗室拍照与受控外部预览的私有临时缓存目录，绝不暴露 files/vault_blobs 密文库 -->
+    <cache-path
+        name="vault_cam_tmp"
+        path="vault_cam_tmp/" />
+    <cache-path
+        name="vault_ext_tmp"
+        path="vault_ext_tmp/" />
+</paths>

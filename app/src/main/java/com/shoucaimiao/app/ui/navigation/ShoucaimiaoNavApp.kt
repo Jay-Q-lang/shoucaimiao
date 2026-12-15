@@ -21,6 +21,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +40,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.shoucaimiao.app.R
+import com.shoucaimiao.app.domain.model.MemoTemplate
 import com.shoucaimiao.app.ui.MainViewModel
 import com.shoucaimiao.app.ui.editor.SubscriptionEditorScreen
 import com.shoucaimiao.app.ui.home.HomeScreen
@@ -46,43 +50,76 @@ import com.shoucaimiao.app.ui.settings.SettingsScreen
 import com.shoucaimiao.app.ui.stats.StatsScreen
 import com.shoucaimiao.app.ui.theme.LocalAlertColors
 import com.shoucaimiao.app.ui.urgent.UrgentReportScreen
+import com.shoucaimiao.app.ui.vault.VaultAttachmentViewerScreen
+import com.shoucaimiao.app.ui.vault.VaultDetailScreen
+import com.shoucaimiao.app.ui.vault.VaultEditorScreen
+import com.shoucaimiao.app.ui.vault.VaultRootScreen
+import com.shoucaimiao.app.ui.vault.VaultViewModel
 
 object AppRoutes {
     const val HOME = "home"
     const val URGENT = "urgent"
+    const val MEMO = "memo"
     const val STATS = "stats"
     const val SETTINGS = "settings"
     const val HEALTH_CHECK = "health_check"
     const val EDITOR_NEW = "editor/new"
     const val EDITOR_EDIT = "editor/{subId}"
+    const val MEMO_DETAIL = "memo/detail/{memoId}"
+    const val MEMO_EDITOR_NEW = "memo/editor/new?template={template}&subId={subId}"
+    const val MEMO_EDITOR_EDIT = "memo/editor/{memoId}"
+    const val MEMO_VIEWER = "memo/viewer/{memoId}/{attId}"
 
     fun editorEdit(id: Long): String = "editor/$id"
+    fun memoDetail(id: Long): String = "memo/detail/$id"
+    fun memoEditorNew(template: MemoTemplate, subId: Long? = null): String =
+        "memo/editor/new?template=${template.name}&subId=${subId ?: -1L}"
+    fun memoEditorEdit(id: Long): String = "memo/editor/$id"
+    fun memoViewer(memoId: Long, attId: String): String = "memo/viewer/$memoId/$attId"
 }
 
 private val TOP_LEVEL_ROUTES = setOf(
     AppRoutes.HOME,
     AppRoutes.URGENT,
+    AppRoutes.MEMO,
     AppRoutes.STATS,
     AppRoutes.SETTINGS
 )
 
+private sealed interface PendingVaultNavigation {
+    data class ViewForSubscription(val subId: Long) : PendingVaultNavigation
+    data class CreateForSubscription(val subId: Long) : PendingVaultNavigation
+}
+
 @Composable
 fun ShoucaimiaoNavApp(
     viewModel: MainViewModel,
+    vaultViewModel: VaultViewModel,
     openUrgentReportSignal: Int,
-    onConsumeUrgentReportSignal: () -> Unit
+    onConsumeUrgentReportSignal: () -> Unit,
+    onSecureWindowRequired: (Boolean) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val vaultState by vaultViewModel.uiState.collectAsStateWithLifecycle()
     val toastMsg by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val vaultToastMsg by vaultViewModel.toastMessage.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
     val alerts = LocalAlertColors.current
     val context = LocalContext.current
     val navController = rememberNavController()
+    var pendingVaultNav by remember { mutableStateOf<PendingVaultNavigation?>(null) }
 
     LaunchedEffect(toastMsg) {
         toastMsg?.let { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             viewModel.consumeToast()
+        }
+    }
+
+    LaunchedEffect(vaultToastMsg) {
+        vaultToastMsg?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            vaultViewModel.consumeToast()
         }
     }
 
@@ -103,6 +140,29 @@ fun ShoucaimiaoNavApp(
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in TOP_LEVEL_ROUTES
     val pendingCount = uiState.pendingSubscriptions.size
+
+    LaunchedEffect(vaultState.isUnlocked, currentRoute) {
+        val isVaultRoute = currentRoute?.startsWith("memo") == true
+        onSecureWindowRequired(vaultState.isUnlocked || isVaultRoute)
+    }
+
+    LaunchedEffect(vaultState.isUnlocked, vaultState.pendingRecoveryCodeToConfirm, pendingVaultNav) {
+        val action = pendingVaultNav
+        if (action != null && vaultState.isUnlocked && vaultState.pendingRecoveryCodeToConfirm == null) {
+            pendingVaultNav = null
+            when (action) {
+                is PendingVaultNavigation.ViewForSubscription -> {
+                    vaultViewModel.focusSubscriptionMemos(action.subId)
+                }
+
+                is PendingVaultNavigation.CreateForSubscription -> {
+                    navController.navigate(
+                        AppRoutes.memoEditorNew(MemoTemplate.ACCOUNT, action.subId)
+                    )
+                }
+            }
+        }
+    }
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -126,6 +186,7 @@ fun ShoucaimiaoNavApp(
             if (showBottomBar) {
                 val homeSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.HOME } == true
                 val urgentSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.URGENT } == true
+                val memoSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.MEMO } == true
                 val statsSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.STATS } == true
                 val settingsSelected = navBackStackEntry?.destination?.hierarchy?.any { it.route == AppRoutes.SETTINGS } == true
 
@@ -184,6 +245,25 @@ fun ShoucaimiaoNavApp(
                                 Text(
                                     text = strings.navUrgent,
                                     fontWeight = if (urgentSelected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        )
+                        NavigationBarItem(
+                            selected = memoSelected,
+                            onClick = { navigateTopLevel(AppRoutes.MEMO) },
+                            colors = navItemColors,
+                            icon = {
+                                PennyCatNavIcon(
+                                    resId = R.drawable.ic_anime_nav_memo,
+                                    contentDescription = strings.navVault,
+                                    selected = memoSelected
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.navVault,
+                                    maxLines = 1,
+                                    fontWeight = if (memoSelected) FontWeight.SemiBold else FontWeight.Normal
                                 )
                             }
                         )
@@ -256,6 +336,119 @@ fun ShoucaimiaoNavApp(
                 )
             }
 
+            composable(AppRoutes.MEMO) {
+                VaultRootScreen(
+                    vaultViewModel = vaultViewModel,
+                    vaultState = vaultState,
+                    subscriptions = uiState.allSubscriptions,
+                    graceTimeoutSeconds = uiState.settings.vaultGraceTimeoutSeconds,
+                    onUpdateGraceTimeout = viewModel::setVaultGraceTimeoutSeconds,
+                    onCreateMemo = { template, subId ->
+                        navController.navigate(AppRoutes.memoEditorNew(template, subId))
+                    },
+                    onOpenMemoDetail = { memoId ->
+                        navController.navigate(AppRoutes.memoDetail(memoId))
+                    },
+                    onOpenSubscription = { subId ->
+                        navController.navigate(AppRoutes.editorEdit(subId))
+                    }
+                )
+            }
+
+            composable(
+                route = AppRoutes.MEMO_DETAIL,
+                arguments = listOf(navArgument("memoId") { type = NavType.LongType })
+            ) { backStackEntry ->
+                val memoId = backStackEntry.arguments?.getLong("memoId") ?: 0L
+                val memo = vaultState.allDecryptedMemos.firstOrNull { it.id == memoId }
+                val linkedSub = memo?.linkedSubscriptionId?.let { sid ->
+                    uiState.allSubscriptions.firstOrNull { it.id == sid }
+                }
+                VaultDetailScreen(
+                    memo = memo,
+                    isVaultUnlocked = vaultState.isUnlocked,
+                    linkedSubscription = linkedSub,
+                    vaultViewModel = vaultViewModel,
+                    onBack = { navController.popBackStack() },
+                    onEdit = { id -> navController.navigate(AppRoutes.memoEditorEdit(id)) },
+                    onOpenViewer = { mId, attId ->
+                        navController.navigate(AppRoutes.memoViewer(mId, attId))
+                    },
+                    onOpenSubscription = { subId ->
+                        navController.navigate(AppRoutes.editorEdit(subId))
+                    }
+                )
+            }
+
+            composable(
+                route = AppRoutes.MEMO_EDITOR_NEW,
+                arguments = listOf(
+                    navArgument("template") {
+                        type = NavType.StringType
+                        defaultValue = MemoTemplate.BLANK.name
+                    },
+                    navArgument("subId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }
+                )
+            ) { backStackEntry ->
+                val tplStr = backStackEntry.arguments?.getString("template") ?: MemoTemplate.BLANK.name
+                val template = runCatching { MemoTemplate.valueOf(tplStr) }.getOrDefault(MemoTemplate.BLANK)
+                val rawSubId = backStackEntry.arguments?.getLong("subId") ?: -1L
+                val subId = rawSubId.takeIf { it > 0L }
+                VaultEditorScreen(
+                    existing = null,
+                    template = template,
+                    preselectedSubscriptionId = subId,
+                    isVaultUnlocked = vaultState.isUnlocked,
+                    subscriptions = uiState.allSubscriptions,
+                    vaultViewModel = vaultViewModel,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { savedId ->
+                        navController.popBackStack()
+                        navController.navigate(AppRoutes.memoDetail(savedId))
+                    }
+                )
+            }
+
+            composable(
+                route = AppRoutes.MEMO_EDITOR_EDIT,
+                arguments = listOf(navArgument("memoId") { type = NavType.LongType })
+            ) { backStackEntry ->
+                val memoId = backStackEntry.arguments?.getLong("memoId") ?: 0L
+                val existingMemo = vaultState.allDecryptedMemos.firstOrNull { it.id == memoId }
+                VaultEditorScreen(
+                    existing = existingMemo,
+                    template = MemoTemplate.BLANK,
+                    preselectedSubscriptionId = existingMemo?.linkedSubscriptionId,
+                    isVaultUnlocked = vaultState.isUnlocked,
+                    subscriptions = uiState.allSubscriptions,
+                    vaultViewModel = vaultViewModel,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() }
+                )
+            }
+
+            composable(
+                route = AppRoutes.MEMO_VIEWER,
+                arguments = listOf(
+                    navArgument("memoId") { type = NavType.LongType },
+                    navArgument("attId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val memoId = backStackEntry.arguments?.getLong("memoId") ?: 0L
+                val attId = backStackEntry.arguments?.getString("attId") ?: ""
+                val memo = vaultState.allDecryptedMemos.firstOrNull { it.id == memoId }
+                val att = memo?.attachments?.firstOrNull { it.id == attId }
+                VaultAttachmentViewerScreen(
+                    attachment = att,
+                    isVaultUnlocked = vaultState.isUnlocked,
+                    vaultViewModel = vaultViewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
             composable(AppRoutes.STATS) {
                 StatsScreen(uiState = uiState)
             }
@@ -263,12 +456,16 @@ fun ShoucaimiaoNavApp(
             composable(AppRoutes.SETTINGS) {
                 SettingsScreen(
                     uiState = uiState,
+                    vaultState = vaultState,
+                    vaultViewModel = vaultViewModel,
                     onOpenHealthCheck = { navController.navigate(AppRoutes.HEALTH_CHECK) },
+                    onNavigateToVault = { navigateTopLevel(AppRoutes.MEMO) },
                     onUpdateReminderTime = viewModel::updateReminderTime,
                     onSetDailySummaryEnabled = viewModel::setDailySummaryEnabled,
                     onSetThemeMode = viewModel::setThemeMode,
                     onSetThemePalette = viewModel::setThemePalette,
                     onSetAppLanguage = viewModel::setAppLanguage,
+                    onSetVaultGraceTimeout = viewModel::setVaultGraceTimeoutSeconds,
                     onRefreshExchangeRates = viewModel::refreshExchangeRatesNow,
                     onImportSubscriptions = viewModel::replaceOrMergeImportedSubscriptions,
                     onShowMessage = viewModel::showMessage
@@ -312,12 +509,34 @@ fun ShoucaimiaoNavApp(
                 val subId = backStackEntry.arguments?.getLong("subId") ?: 0L
                 val target = uiState.allSubscriptions.firstOrNull { it.id == subId }
                 if (target != null) {
+                    val linkedMemoCount = vaultState.memoCountsBySubscription[target.id] ?: 0
                     SubscriptionEditorScreen(
                         existing = target,
                         today = uiState.today,
                         rateTable = uiState.settings.exchangeRateTable,
                         isRefreshingRates = uiState.isRefreshingRates,
                         onRefreshRates = viewModel::refreshExchangeRatesNow,
+                        linkedMemoCount = linkedMemoCount,
+                        onViewLinkedMemos = {
+                            if (vaultState.isUnlocked) {
+                                vaultViewModel.focusSubscriptionMemos(target.id)
+                                navigateTopLevel(AppRoutes.MEMO)
+                            } else {
+                                pendingVaultNav = PendingVaultNavigation.ViewForSubscription(target.id)
+                                navigateTopLevel(AppRoutes.MEMO)
+                            }
+                        },
+                        onAddLinkedMemo = {
+                            if (vaultState.isUnlocked) {
+                                navigateTopLevel(AppRoutes.MEMO)
+                                navController.navigate(
+                                    AppRoutes.memoEditorNew(MemoTemplate.ACCOUNT, target.id)
+                                )
+                            } else {
+                                pendingVaultNav = PendingVaultNavigation.CreateForSubscription(target.id)
+                                navigateTopLevel(AppRoutes.MEMO)
+                            }
+                        },
                         onBack = { navController.popBackStack() },
                         onSave = { sub ->
                             viewModel.saveSubscription(sub) {
@@ -354,7 +573,7 @@ private fun PennyCatNavIcon(
         contentDescription = contentDescription,
         alpha = if (selected) 1f else 0.62f,
         modifier = Modifier
-            .size(29.dp)
+            .size(27.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

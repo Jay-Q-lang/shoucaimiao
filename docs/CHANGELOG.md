@@ -2,6 +2,26 @@
 
 本文件记录「守财喵 / PennyCat」每个版本的主要变更，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
 
+## [0.1.4] - 2026-12-14
+### 新增与升级（Added & Changed）
+- **私密备忘录保险箱（Encrypted Memo Vault）与五栏底部导航**：
+  - 底部导航栏正式扩展为 5 大核心入口：`首页 | 紧急 | 备忘录 | 统计 | 设置`（`Home | Urgent | Vault | Stats | Settings`），同步新增原创水彩彩铅贴纸风「怀抱星夜宝箱猫娘」导航小图标（`ic_anime_nav_memo`）、保险箱门禁守护贴纸（`img_cat_vault_lock`）与保险箱空状态贴纸（`img_cat_vault_empty`）。
+  - 支持独立创建无续费周期的账号密码/卡密/证件备忘，也支持与具体订阅（如 Club Sim、Netflix、外区 Apple ID）双向绑定并一键互跳查看。
+- **双信封 `AES-256-GCM` 真加密架构与物理隔离 `vault.db`**：
+  - 零重型第三方加密依赖：采用 32 字节随机主密钥 `DEK` 加密全部备忘载荷与 `.enc` 附件；`DEK` 同时由 **Android Keystore 硬件密钥（`KEK`）** 与 **24 位无歧义应急恢复码（`PCAT-XXXX-...`，`PBKDF2-HMAC-SHA256` 210,000 次迭代）** 双信封包裹，日常跟随手机系统锁屏（原生 `BiometricPrompt` 指纹 / 面容 / 图案 / 锁屏密码，无系统锁屏机型自动启用 6 位应用 PIN 兜底）毫秒级解锁，系统锁屏重置导致硬件密钥失效时凭恢复码即可 100% 无损找回并重绑；另提供输入 `"RESET"` 双重确认仅清空保险箱而 100% 保留订阅数据的逃生通道。
+  - 新建物理隔离的 `vault.db`（`VaultDatabase v1`），与订阅数据库 `shoucaimiao.db` 完全分离，SQLite 与 DataStore 中**零明文标题、正文、密码或原始文件名**；同步配置 `backup_rules.xml` 与 `data_extraction_rules.xml` 将 `vault.db`、`vault_blobs/` 与 `vault_meta` 排除出系统云备份与设备传输。
+- **红黑区物理隔离与 AI 零泄密防火墙（为 `v0.2.0` 预留）**：
+  - 每条备忘在编译期划分为**普通记录区（`publicZone`：标题、标签、关联订阅、普通笔记、存入时间、非敏感附件元信息）**与**核心机密黑区（`secretZone`：多组密码/卡密/恢复码键值对、隐藏黑区备注，以及标记为 `isSensitive` 的二维码/证件附件）**。
+  - 内置纯离线整理器 `VaultMemoOrganizer` 与双向占位符脱敏器 `LocalRedactor`：`SanitizedMemoForAi` 在类型层面物理剥离整个 `secretZone` 与机密附件，并对普通区自动掩码邮箱、境内外手机号、长卡号与密钥串。
+- **私密暗房直拍相机、多格式加密附件与毫秒级存入时间戳**：
+  - 支持拍照或从系统文件选择器导入图片、PDF、纯文本及 Office/通用文档（单文件上限 25 MB，采用 1 MB 分块流式 `AES-256-GCM` + 块序号防重排 AAD 加密为 `.enc`）。
+  - **私密暗房相机**：通过私有 `FileProvider` 直写沙盒临时目录、自动矫正 EXIF 旋转角度后立即流式加密并对临时原图执行**零覆盖粉碎（Shred）**，全程绝不写入系统相册或 `MediaStore`。
+  - **应用内原生安全预览**：内置内存级双指缩放高清图片查看器（方便直接扫描 eSIM 二维码）、基于原生 `PdfRenderer` 的应用内分页 PDF 阅读器、等宽纯文本查看器，以及带明确风险确认与返回自动粉碎的外部应用临时打开通道；列表卡片与附件行均精确展示存入时间与格式摘要徽章。
+- **全方位防偷窥与 `.scm` 全量流式加密迁移备份**：
+  - 保险箱解锁态与全部 `memo*` 路由全程开启 `FLAG_SECURE`（防截屏、防录屏、防最近任务缩略图窥视）；手机息屏（`ACTION_SCREEN_OFF`）自动抢救未保存草稿后立即清零内存 `DEK` 上锁；支持后台切出宽限期（立即 / 1 分钟 / 5 分钟）及顶栏一键秒锁；复制机密字段自动打标 `EXTRA_IS_SENSITIVE` 并在 **60 秒后自动清空剪贴板**。
+  - 设置页新增导出/导入 **`.scm` 全量加密备份包**（`SCM1` 魔数头 + 1 MB 分块流式 `AES-256-GCM` 加密 ZIP，恒定低内存校验与原子事务回滚恢复，一次打包全部订阅、加密备忘、原尺寸附件及订阅关联关系），同时完整保留原有 `.json` 仅订阅备份兼容。
+- **单元测试扩充**：新增 `VaultCryptoAndEnvelopeTest`、`AiRedactionAndOrganizerTest`、`VaultBlobAndScmBackupTest` 与 `VaultEditorSessionHolderTest`，并同步扩充 `AppStringsTest` 中英双语零中文泄漏断言，全套测试扩充至 **16 个测试套件共 70 项 JUnit 单元测试**并全部通过。
+
 ## [0.1.3] - 2026-12-11
 ### 新增与升级（Added & Changed）
 - **原创「渐变蓝金色小铃铛猫娘（PennyCat）」全套视觉与图标重制**：

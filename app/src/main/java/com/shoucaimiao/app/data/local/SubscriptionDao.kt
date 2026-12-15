@@ -49,7 +49,7 @@ interface SubscriptionDao {
     suspend fun upsert(entity: SubscriptionEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(entities: List<SubscriptionEntity>)
+    suspend fun insertAll(entities: List<SubscriptionEntity>): List<Long>
 
     @Update
     suspend fun updateAll(entities: List<SubscriptionEntity>)
@@ -66,5 +66,11 @@ interface SubscriptionDao {
         if (entities.isNotEmpty()) {
             insertAll(entities)
         }
+    }
+
+    @Transaction
+    suspend fun replaceAllAndReturnIds(entities: List<SubscriptionEntity>): List<Long> {
+        deleteAll()
+        return if (entities.isEmpty()) emptyList() else insertAll(entities)
     }
 }

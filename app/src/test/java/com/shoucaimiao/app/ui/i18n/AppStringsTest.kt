@@ -4,6 +4,8 @@ import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.MemoCategory
+import com.shoucaimiao.app.domain.model.MemoTemplate
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
@@ -121,6 +123,24 @@ class AppStringsTest {
             add(EnStrings.toastExportSuccess(8))
             add(EnStrings.toastExportFailed("IO error"))
             add(EnStrings.toastImportFailed("Bad JSON"))
+            add(EnStrings.navVault)
+            for (mc in MemoCategory.entries) add(EnStrings.memoCategoryLabel(mc))
+            for (mt in MemoTemplate.entries) {
+                add(EnStrings.memoTemplateTitle(mt))
+                add(EnStrings.memoTemplateSubtitle(mt))
+            }
+            for (sec in listOf(0, 60, 300)) add(EnStrings.vaultGraceOptionLabel(sec))
+            add(EnStrings.vaultSecretCountBadge(2))
+            add(EnStrings.vaultImageCountBadge(3))
+            add(EnStrings.vaultDocCountBadge(1))
+            add(EnStrings.vaultTimestampLine("2026-12-13", "2026-12-14 09:00"))
+            add(EnStrings.vaultAttachmentMetaLine("342 KB", "2026-12-13 20:15"))
+            add(EnStrings.vaultPinLockoutMessage(28))
+            add(EnStrings.vaultViewerPdfPageIndicator(1, 5))
+            add(EnStrings.editorLinkedVaultCountDesc(2))
+            add(EnStrings.settingsScmImportModeTitle(6, 4))
+            add(EnStrings.toastScmImportSuccess(6, 4))
+            add(EnStrings.toastScmFailed("Bad passphrase"))
         }
 
         for (sample in samples) {

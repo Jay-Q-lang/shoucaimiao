@@ -43,6 +43,7 @@ data class AppSettings(
     val recentTaskLockConfirmed: Boolean = false,
     val exchangeRateTable: ExchangeRateTable = ExchangeRateTable(),
     val exchangeRatesUpdatedAtMs: Long = 0L,
+    val vaultGraceTimeoutSeconds: Int = 60,
     // 第二阶段 AI 多模态录入配置预留位（绝不硬编码任何密钥）
     val aiApiBaseUrl: String = "",
     val aiModelName: String = ""
@@ -68,6 +69,7 @@ class SettingsDataStore(private val context: Context) {
         val EXCHANGE_RATES_JSON = stringPreferencesKey("exchange_rates_json")
         val EXCHANGE_RATES_UPDATED_MS = longPreferencesKey("exchange_rates_updated_ms")
         val EXCHANGE_RATES_SOURCE = stringPreferencesKey("exchange_rates_source")
+        val VAULT_GRACE_TIMEOUT_SECONDS = intPreferencesKey("vault_grace_timeout_seconds")
         // Phase 2 reserved keys
         val AI_API_BASE_URL = stringPreferencesKey("ai_api_base_url")
         val AI_MODEL_NAME = stringPreferencesKey("ai_model_name")
@@ -101,6 +103,9 @@ class SettingsDataStore(private val context: Context) {
             recentTaskLockConfirmed = prefs[Keys.RECENT_TASK_LOCK_CONFIRMED] ?: false,
             exchangeRateTable = rateTable,
             exchangeRatesUpdatedAtMs = ratesUpdatedMs,
+            vaultGraceTimeoutSeconds = (prefs[Keys.VAULT_GRACE_TIMEOUT_SECONDS] ?: 60).let {
+                if (it in setOf(0, 60, 300)) it else 60
+            },
             aiApiBaseUrl = prefs[Keys.AI_API_BASE_URL] ?: "",
             aiModelName = prefs[Keys.AI_MODEL_NAME] ?: ""
         )
@@ -154,6 +159,13 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setRecentTaskLockConfirmed(confirmed: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.RECENT_TASK_LOCK_CONFIRMED] = confirmed
+        }
+    }
+
+    suspend fun setVaultGraceTimeoutSeconds(seconds: Int) {
+        val normalized = if (seconds in setOf(0, 60, 300)) seconds else 60
+        context.dataStore.edit { prefs ->
+            prefs[Keys.VAULT_GRACE_TIMEOUT_SECONDS] = normalized
         }
     }
 

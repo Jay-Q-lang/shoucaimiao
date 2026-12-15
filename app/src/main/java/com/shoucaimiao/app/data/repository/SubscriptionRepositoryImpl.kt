@@ -37,4 +37,8 @@ class SubscriptionRepositoryImpl(
     override suspend fun replaceAll(subscriptions: List<Subscription>) {
         dao.replaceAll(subscriptions.map { it.toEntity() })
     }
+
+    override suspend fun replaceAllAndReturnIds(subscriptions: List<Subscription>): List<Long> {
+        return dao.replaceAllAndReturnIds(subscriptions.map { it.toEntity() })
+    }
 }
