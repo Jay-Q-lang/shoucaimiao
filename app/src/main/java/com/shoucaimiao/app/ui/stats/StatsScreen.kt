@@ -865,7 +865,9 @@ private fun PaymentRecordRow(
                         fontFeatureSettings = TABULAR_NUMS
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -875,6 +877,8 @@ private fun PaymentRecordRow(
                         text = strings.paymentSourceLabel(record.source),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }

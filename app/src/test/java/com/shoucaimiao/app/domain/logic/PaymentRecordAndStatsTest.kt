@@ -421,4 +421,19 @@ class PaymentRecordAndStatsTest {
             summary[10L]
         )
     }
+
+    @Test
+    fun `yuanToCents returns null on overflow, huge scientific notation and negative input`() {
+        assertEquals(0L, Subscription.yuanToCents("0"))
+        assertEquals(1990L, Subscription.yuanToCents("19.90"))
+        assertEquals(Long.MAX_VALUE, Subscription.yuanToCents("92233720368547758.07"))
+        assertNull(Subscription.yuanToCents("92233720368547758.08"))
+        assertNull(Subscription.yuanToCents("92233720368547758.075"))
+        assertNull(Subscription.yuanToCents("1234567890123456789")) // 19-digit paste
+        assertNull(Subscription.yuanToCents("1e20"))
+        assertNull(Subscription.yuanToCents("1e999999999"))
+        assertNull(Subscription.yuanToCents("-1"))
+        assertNull(Subscription.yuanToCents(""))
+        assertNull(Subscription.yuanToCents("abc"))
+    }
 }

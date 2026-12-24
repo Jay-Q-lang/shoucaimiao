@@ -163,6 +163,7 @@ fun PaymentRecordEditorSheet(
         mutableStateOf(existing?.note ?: "")
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -181,7 +182,9 @@ fun PaymentRecordEditorSheet(
     }
     val parsedAmountCents = Subscription.yuanToCents(amountText)
     val previewCnyCents = parsedAmountCents?.let { cents ->
-        PaymentRecordFactory.computeCnyCents(cents, normCurrency, effectiveRate)
+        runCatching {
+            PaymentRecordFactory.computeCnyCents(cents, normCurrency, effectiveRate)
+        }.getOrNull()
     }
     val unitRateStr = effectiveRate
         .setScale(4, RoundingMode.HALF_UP)
@@ -198,6 +201,7 @@ fun PaymentRecordEditorSheet(
     }
 
     fun validateAndSubmit() {
+        if (isSubmitting) return
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
             errorMessage = strings.paymentEditorErrEmptyName
@@ -208,6 +212,14 @@ fun PaymentRecordEditorSheet(
             errorMessage = strings.paymentEditorErrInvalidAmount
             return
         }
+        val cnyCheck = runCatching {
+            PaymentRecordFactory.computeCnyCents(cents, normCurrency, effectiveRate)
+        }.getOrNull()
+        if (cnyCheck == null) {
+            errorMessage = strings.paymentEditorErrInvalidAmount
+            return
+        }
+        isSubmitting = true
         if (existing != null) {
             onSaveEdit(
                 existing,
@@ -232,7 +244,10 @@ fun PaymentRecordEditorSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            isSubmitting = false
+            onDismiss()
+        },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -467,6 +482,7 @@ fun PaymentRecordEditorSheet(
 
             Button(
                 onClick = ::validateAndSubmit,
+                enabled = !isSubmitting,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -485,6 +501,7 @@ fun PaymentRecordEditorSheet(
                 ) {
                     TextButton(
                         onClick = { showDeleteConfirm = true },
+                        enabled = !isSubmitting,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         )
@@ -540,9 +557,12 @@ fun PaymentRecordEditorSheet(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        if (isSubmitting) return@TextButton
+                        isSubmitting = true
                         showDeleteConfirm = false
                         onDelete(existing.id)
                     },
+                    enabled = !isSubmitting,
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )

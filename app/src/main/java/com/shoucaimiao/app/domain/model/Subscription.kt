@@ -106,14 +106,21 @@ data class Subscription(
             return result.toList()
         }
 
+        private val MAX_YUAN_FOR_LONG_CENTS = BigDecimal("92233720368547758.07")
+
         fun yuanToCents(yuanText: String): Long? {
             val trimmed = yuanText.trim()
             if (trimmed.isEmpty()) return null
             val bd = trimmed.toBigDecimalOrNull() ?: return null
             if (bd < BigDecimal.ZERO) return null
-            return bd.multiply(BigDecimal.valueOf(100))
-                .setScale(0, RoundingMode.HALF_UP)
-                .longValueExact()
+            if (bd.compareTo(MAX_YUAN_FOR_LONG_CENTS) > 0) return null
+            return try {
+                bd.multiply(BigDecimal.valueOf(100))
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValueExact()
+            } catch (_: ArithmeticException) {
+                null
+            }
         }
     }
 }
