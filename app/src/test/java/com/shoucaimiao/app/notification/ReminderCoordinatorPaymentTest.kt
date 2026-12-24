@@ -129,7 +129,9 @@ class ReminderCoordinatorPaymentTest {
         }
     }
 
-    private class FakeBadgePort : NotificationBadgePort {
+    private class FakeBadgePort(
+        private val onSync: () -> Unit = {}
+    ) : NotificationBadgePort {
         val cancelledIds = mutableListOf<Long>()
         var lastSpendBySubId: Map<Long, SubscriptionSpendSummary> = emptyMap()
         var syncCallCount = 0
@@ -146,10 +148,23 @@ class ReminderCoordinatorPaymentTest {
         ) {
             syncCallCount++
             lastSpendBySubId = spendBySubId
+            onSync()
         }
 
         override fun cancelSubscriptionNotification(subscriptionId: Long) {
             cancelledIds.add(subscriptionId)
+        }
+    }
+
+    private class MutableClock(
+        private var currentInstant: Instant,
+        private val zoneId: ZoneId
+    ) : Clock() {
+        override fun getZone(): ZoneId = zoneId
+        override fun withZone(zone: ZoneId): Clock = MutableClock(currentInstant, zone)
+        override fun instant(): Instant = currentInstant
+        fun advanceSeconds(seconds: Long) {
+            currentInstant = currentInstant.plusSeconds(seconds)
         }
     }
 
@@ -172,14 +187,16 @@ class ReminderCoordinatorPaymentTest {
         badgePort: FakeBadgePort = FakeBadgePort(),
         schedulePort: FakeSchedulePort = FakeSchedulePort(),
         settings: AppSettings = AppSettings(),
-        clock: Clock = fixedClock
+        clock: Clock = fixedClock,
+        monotonicNanos: () -> Long = System::nanoTime
     ) = ReminderCoordinator(
         repository = subRepo,
         paymentRepository = payRepo,
         settingsProvider = FakeSettingsProvider(settings),
         badgePort = badgePort,
         schedulePort = schedulePort,
-        clock = clock
+        clock = clock,
+        monotonicNanos = monotonicNanos
     )
 
     @Test
@@ -411,4 +428,87 @@ class ReminderCoordinatorPaymentTest {
         assertNull(updated.snoozedUntil)
         assertTrue(badgePort.cancelledIds.contains(7L))
     }
+
+    @Test
+    fun `concurrent markRenewed stays debounced when call 1 holds mutex past 2s inside reconcile`() =
+        runBlocking {
+            val mutableClock = MutableClock(fixedZdt.toInstant(), zone)
+            val monoNanos = AtomicLong(0L)
+            val sub = Subscription(
+                id = 8L,
+                name = "Cloud Storage",
+                category = "云服务",
+                priceCents = 2000L,
+                cycleType = CycleType.MONTHLY,
+                nextDueDate = fixedToday.plusDays(1),
+                anchorDay = 11
+            )
+            val subRepo = FakeSubscriptionRepository(listOf(sub), readDelayMs = 40L)
+            val payRepo = FakePaymentRecordRepository(writeDelayMs = 40L)
+            val badgePort = FakeBadgePort(
+                onSync = {
+                    if (mutableClock.instant() == fixedZdt.toInstant()) {
+                        mutableClock.advanceSeconds(3L)
+                        monoNanos.addAndGet(3_000_000_000L)
+                    }
+                }
+            )
+            val coordinator = buildCoordinator(
+                subRepo = subRepo,
+                payRepo = payRepo,
+                badgePort = badgePort,
+                clock = mutableClock,
+                monotonicNanos = { monoNanos.get() }
+            )
+
+            val results = withContext(Dispatchers.Default) {
+                listOf(
+                    async { coordinator.markRenewed(8L) },
+                    async { coordinator.markRenewed(8L) }
+                ).awaitAll()
+            }
+
+            assertEquals(1, results.count { it })
+            assertEquals(1, payRepo.getAllOnce().size)
+            assertEquals(LocalDate.of(2026, 6, 11), subRepo.getById(8L)!!.nextDueDate)
+        }
+
+    @Test
+    fun `markRenewed remains debounced on backward wall-clock jump until monotonic window expires`() =
+        runBlocking {
+            val mutableClock = MutableClock(fixedZdt.toInstant(), zone)
+            val monoNanos = AtomicLong(10_000_000_000L)
+            val sub = Subscription(
+                id = 9L,
+                name = "VPN",
+                category = "工具",
+                priceCents = 3000L,
+                cycleType = CycleType.MONTHLY,
+                nextDueDate = fixedToday.plusDays(1),
+                anchorDay = 11
+            )
+            val subRepo = FakeSubscriptionRepository(listOf(sub))
+            val payRepo = FakePaymentRecordRepository()
+            val coordinator = buildCoordinator(
+                subRepo = subRepo,
+                payRepo = payRepo,
+                clock = mutableClock,
+                monotonicNanos = { monoNanos.get() }
+            )
+
+            assertTrue(coordinator.markRenewed(9L))
+
+            // Backward wall-clock jump while monotonic clock advanced only 0.5s
+            mutableClock.advanceSeconds(-60L)
+            monoNanos.addAndGet(500_000_000L)
+            assertFalse(coordinator.markRenewed(9L))
+            assertEquals(1, payRepo.getAllOnce().size)
+            assertEquals(LocalDate.of(2026, 6, 11), subRepo.getById(9L)!!.nextDueDate)
+
+            // Monotonic window (2s) elapsed -> next deliberate renewal succeeds
+            monoNanos.addAndGet(1_500_000_000L)
+            assertTrue(coordinator.markRenewed(9L))
+            assertEquals(2, payRepo.getAllOnce().size)
+            assertEquals(LocalDate.of(2026, 7, 11), subRepo.getById(9L)!!.nextDueDate)
+        }
 }

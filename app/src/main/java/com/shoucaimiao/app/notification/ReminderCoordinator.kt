@@ -26,13 +26,14 @@ class ReminderCoordinator(
     private val settingsProvider: ReminderSettingsProvider,
     private val badgePort: NotificationBadgePort,
     private val schedulePort: ReminderSchedulePort,
-    private val clock: Clock = Clock.systemDefaultZone()
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val monotonicNanos: () -> Long = System::nanoTime
 ) {
     private val actionMutex = Mutex()
-    private val recentManualRenewAt = mutableMapOf<Long, Instant>()
+    private val recentManualRenewNanos = mutableMapOf<Long, Long>()
 
     companion object {
-        private val MANUAL_RENEW_DEBOUNCE: Duration = Duration.ofSeconds(2)
+        private val MANUAL_RENEW_DEBOUNCE_NANOS: Long = Duration.ofSeconds(2).toNanos()
     }
 
     suspend fun reconcileSyncAndSchedule(forceAlert: Boolean = false) = actionMutex.withLock {
@@ -91,18 +92,17 @@ class ReminderCoordinator(
     }
 
     suspend fun markRenewed(subscriptionId: Long): Boolean = actionMutex.withLock {
+        val lastRenewNanos = recentManualRenewNanos[subscriptionId]
+        if (lastRenewNanos != null &&
+            (monotonicNanos() - lastRenewNanos) < MANUAL_RENEW_DEBOUNCE_NANOS
+        ) {
+            return@withLock false
+        }
+
         val sub = repository.getById(subscriptionId) ?: return@withLock false
         val nowZdt = ZonedDateTime.now(clock)
         val today = nowZdt.toLocalDate()
         val nowInstant = nowZdt.toInstant()
-
-        val lastRenew = recentManualRenewAt[subscriptionId]
-        if (lastRenew != null &&
-            !nowInstant.isBefore(lastRenew) &&
-            Duration.between(lastRenew, nowInstant) < MANUAL_RENEW_DEBOUNCE
-        ) {
-            return@withLock false
-        }
 
         val settings = settingsProvider.getSettingsOnce()
         val record = PaymentRecordFactory.fromManualRenew(
@@ -128,9 +128,12 @@ class ReminderCoordinator(
             now = nowInstant
         )
         repository.upsert(renewed)
-        recentManualRenewAt[subscriptionId] = nowInstant
         badgePort.cancelSubscriptionNotification(subscriptionId)
-        reconcileSyncAndScheduleLocked(forceAlert = false)
+        try {
+            reconcileSyncAndScheduleLocked(forceAlert = false)
+        } finally {
+            recentManualRenewNanos[subscriptionId] = monotonicNanos()
+        }
         recorded
     }
 
