@@ -1,6 +1,7 @@
 package com.shoucaimiao.app.ui.editor
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -21,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
@@ -65,14 +67,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.domain.logic.BillingDateCalculator
+import com.shoucaimiao.app.domain.logic.SubscriptionSpendSummary
 import com.shoucaimiao.app.domain.model.CurrencyCatalog
 import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
+import com.shoucaimiao.app.domain.model.PaymentRecord
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionSource
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
 import com.shoucaimiao.app.ui.components.CategoryVisuals
 import com.shoucaimiao.app.ui.i18n.LocalAppStrings
+import com.shoucaimiao.app.ui.stats.PaymentRecordEditorSheet
+import com.shoucaimiao.app.ui.stats.formatCents2
 import com.shoucaimiao.app.ui.theme.TABULAR_NUMS
 import java.math.RoundingMode
 import java.time.Instant
@@ -93,6 +99,29 @@ fun SubscriptionEditorScreen(
     linkedMemoCount: Int = 0,
     onViewLinkedMemos: (() -> Unit)? = null,
     onAddLinkedMemo: (() -> Unit)? = null,
+    paymentRecords: List<PaymentRecord> = emptyList(),
+    spendSummary: SubscriptionSpendSummary? = null,
+    onAddPayment: ((
+        subscriptionId: Long?,
+        subscriptionName: String,
+        category: String,
+        currency: String,
+        paidAmountCents: Long,
+        paidDate: LocalDate,
+        note: String,
+        onDone: () -> Unit
+    ) -> Unit)? = null,
+    onUpdatePayment: ((
+        existing: PaymentRecord,
+        subscriptionName: String,
+        category: String,
+        currency: String,
+        paidAmountCents: Long,
+        paidDate: LocalDate,
+        note: String,
+        onDone: () -> Unit
+    ) -> Unit)? = null,
+    onDeletePayment: ((recordId: Long, onDone: () -> Unit) -> Unit)? = null,
     onBack: () -> Unit,
     onSave: (Subscription) -> Unit,
     onDelete: (Subscription) -> Unit,
@@ -160,6 +189,9 @@ fun SubscriptionEditorScreen(
     var showDueDatePicker by remember { mutableStateOf(false) }
     var showTrialDatePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showPaymentSheet by remember { mutableStateOf(false) }
+    var editingPaymentRecord by remember { mutableStateOf<PaymentRecord?>(null) }
+    var historyExpanded by rememberSaveable { mutableStateOf(false) }
 
     val startDate = LocalDate.ofEpochDay(startDateEpochDay)
     val nextDueDate = LocalDate.ofEpochDay(nextDueDateEpochDay)
@@ -232,6 +264,7 @@ fun SubscriptionEditorScreen(
             note = note.trim(),
             status = status,
             pendingConfirm = existing?.pendingConfirm ?: false,
+            pendingConfirmDueDate = existing?.pendingConfirmDueDate,
             snoozedUntil = existing?.snoozedUntil,
             source = existing?.source ?: SubscriptionSource.MANUAL,
             createdAt = existing?.createdAt ?: Instant.now(),
@@ -793,6 +826,168 @@ fun SubscriptionEditorScreen(
                 }
             }
 
+            if (existing != null && onAddPayment != null) {
+                val sortedHistory = remember(paymentRecords) {
+                    paymentRecords.sortedWith(
+                        compareByDescending<PaymentRecord> { it.paidDate }
+                            .thenByDescending { it.createdAt }
+                            .thenByDescending { it.id }
+                    )
+                }
+                val displayedHistory = if (historyExpanded) sortedHistory else sortedHistory.take(3)
+                val historyCount = spendSummary?.count ?: sortedHistory.size
+                val historyTotalCents = spendSummary?.totalCnyCents
+                    ?: sortedHistory.sumOf { it.paidCnyCents }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.editorHistoryCardTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            TextButton(
+                                onClick = {
+                                    editingPaymentRecord = null
+                                    showPaymentSheet = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = strings.statsAddPaymentBtn,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (historyCount > 0) {
+                                strings.editorHistorySummary(
+                                    historyCount,
+                                    formatCents2(historyTotalCents)
+                                )
+                            } else {
+                                strings.editorHistoryEmptyDesc
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (displayedHistory.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            displayedHistory.forEachIndexed { idx, record ->
+                                val isForeign = CurrencyCatalog.normalizeCode(record.currency) != "CNY"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            editingPaymentRecord = record
+                                            showPaymentSheet = true
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = record.paidDate.format(DATE_FMT),
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFeatureSettings = TABULAR_NUMS
+                                                ),
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant
+                                            ) {
+                                                Text(
+                                                    text = strings.paymentSourceLabel(record.source),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        if (record.note.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = record.note,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = record.formattedOriginalPrice,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontFeatureSettings = TABULAR_NUMS
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (isForeign) {
+                                            Text(
+                                                text = "≈ ¥${formatCents2(record.paidCnyCents)}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFeatureSettings = TABULAR_NUMS
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (idx < displayedHistory.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                    )
+                                }
+                            }
+
+                            if (sortedHistory.size > 3) {
+                                TextButton(
+                                    onClick = { historyExpanded = !historyExpanded },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (historyExpanded) {
+                                            strings.editorHistoryCollapse
+                                        } else {
+                                            strings.editorHistoryShowAll(sortedHistory.size)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Button(
                 onClick = ::validateAndSave,
                 shape = RoundedCornerShape(16.dp),
@@ -928,6 +1123,43 @@ fun SubscriptionEditorScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text(strings.cancel)
+                }
+            }
+        )
+    }
+
+    if (showPaymentSheet && existing != null && onAddPayment != null) {
+        PaymentRecordEditorSheet(
+            existing = editingPaymentRecord,
+            subscriptions = listOf(existing),
+            preselectedSubscription = existing,
+            today = today,
+            rateTable = rateTable,
+            onDismiss = {
+                showPaymentSheet = false
+                editingPaymentRecord = null
+            },
+            onSaveNew = { subId, subName, cat, cur, cents, date, pNote ->
+                onAddPayment(subId, subName, cat, cur, cents, date, pNote) {
+                    showPaymentSheet = false
+                    editingPaymentRecord = null
+                }
+            },
+            onSaveEdit = { record, subName, cat, cur, cents, date, pNote ->
+                onUpdatePayment?.invoke(record, subName, cat, cur, cents, date, pNote) {
+                    showPaymentSheet = false
+                    editingPaymentRecord = null
+                } ?: run {
+                    showPaymentSheet = false
+                    editingPaymentRecord = null
+                }
+            },
+            onDelete = onDeletePayment?.let { del ->
+                { recordId ->
+                    del(recordId) {
+                        showPaymentSheet = false
+                        editingPaymentRecord = null
+                    }
                 }
             }
         )

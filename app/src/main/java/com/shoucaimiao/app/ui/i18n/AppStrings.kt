@@ -7,6 +7,7 @@ import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.MemoCategory
 import com.shoucaimiao.app.domain.model.MemoTemplate
+import com.shoucaimiao.app.domain.model.PaymentRecordSource
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
 
@@ -79,6 +80,52 @@ interface AppStrings {
     val statsBreakdownTitle: String
     val statsEmptyText: String
     val statsDonutCenterTop: String
+    val statsTabForecast: String
+    val statsTabPayments: String
+    val statsAddPaymentBtn: String
+    val statsViewPaymentsLink: String
+    val statsPaymentsThisMonthLabel: String
+    val statsPaymentsMonthAvgLabel: String
+    val statsPaymentsAllMonthsChip: String
+    val statsPaymentsPrevYearDesc: String
+    val statsPaymentsNextYearDesc: String
+    val statsPaymentsEmptyTitle: String
+    val statsPaymentsEmptySubtitle: String
+    val statsPaymentsBackfillBtn: String
+    val statsPaymentsYearEmptyHint: String
+
+    // Payment record editor sheet
+    val paymentEditorAddTitle: String
+    val paymentEditorEditTitle: String
+    val paymentEditorSelectSubLabel: String
+    val paymentEditorCustomModeChip: String
+    val paymentEditorNameLabel: String
+    val paymentEditorNamePlaceholder: String
+    val paymentEditorCategoryLabel: String
+    val paymentEditorCurrencyLabel: String
+    val paymentEditorAmountLabel: String
+    val paymentEditorAmountPlaceholder: String
+    val paymentEditorDateLabel: String
+    val paymentEditorNoteLabel: String
+    val paymentEditorNotePlaceholder: String
+    val paymentEditorSaveAddBtn: String
+    val paymentEditorSaveEditBtn: String
+    val paymentEditorDeleteBtn: String
+    val paymentEditorDeleteDialogTitle: String
+    val paymentEditorDeleteDialogBody: String
+    val paymentEditorErrEmptyName: String
+    val paymentEditorErrInvalidAmount: String
+    val paymentEditorLockedRateHint: String
+
+    // Urgent pending-confirm section
+    val urgentPendingConfirmSubtitle: String
+    val urgentCoveredDueDatePrefix: String
+    val urgentFooterPendingConfirmOnlyTitle: String
+
+    // Subscription editor payment history card
+    val editorHistoryCardTitle: String
+    val editorHistoryEmptyDesc: String
+    val editorHistoryCollapse: String
 
     // Editor screen
     val editorNewTitle: String
@@ -166,9 +213,14 @@ interface AppStrings {
     // Static Toasts
     val toastRatesFailed: String
     val toastMarkedRenewed: String
+    val toastMarkedRenewedRecorded: String
     val toastMarkedCancelled: String
     val toastSnoozed: String
     val toastConfirmedCharge: String
+    val toastConfirmedChargeRecorded: String
+    val toastPaymentAdded: String
+    val toastPaymentUpdated: String
+    val toastPaymentDeleted: String
     val toastTestNotifSent: String
     val toastTestNotifBlocked: String
     val toastImportEmpty: String
@@ -332,11 +384,26 @@ interface AppStrings {
     fun emptyCategoryTitle(catLabel: String): String
 
     fun urgentPeekBannerTitle(count: Int): String
+    fun urgentSectionDueTitle(count: Int): String
+    fun urgentSectionPendingConfirmTitle(count: Int): String
     fun snoozedUntilBadge(timeStr: String): String
     fun urgentFooterCount(count: Int): String
+    fun urgentFooterPendingConfirmCount(count: Int): String
+    fun urgentHistoricalSpendLine(count: Int, totalYuan: String): String
 
     fun statsMonthlySubtitle(activeCount: Int): String
     fun statsPerMonthSuffix(yuan: String, percent: String): String
+    fun statsYtdStripText(year: Int, totalYuan: String, count: Int): String
+    fun statsPaymentsYearTitle(year: Int): String
+    fun statsPaymentsYearHeroLabel(year: Int): String
+    fun statsPaymentsCountLabel(count: Int): String
+    fun statsPaymentsMonthLabel(month: Int): String
+    fun statsPaymentsMonthGroupTitle(year: Int, month: Int): String
+    fun statsPaymentsFilteredMonthBadge(year: Int, month: Int): String
+    fun paymentSourceLabel(source: PaymentRecordSource): String
+    fun paymentEditorDateBtn(dateStr: String): String
+    fun editorHistorySummary(count: Int, totalYuan: String): String
+    fun editorHistoryShowAll(count: Int): String
 
     fun editorAmountLabel(currencyName: String, code: String): String
     fun editorLiveRateHint(code: String, unitRate: String, localizedSource: String): String
@@ -350,9 +417,9 @@ interface AppStrings {
     fun settingsHealthEntrySubtitle(deviceSummary: String, brandName: String): String
     fun settingsRatesUpdated(sourceLabel: String, timeStr: String): String
     fun settingsRatesOffline(sourceLabel: String): String
-    fun settingsBackupDesc(count: Int): String
+    fun settingsBackupDesc(subCount: Int, paymentCount: Int): String
     fun settingsAboutTitle(versionName: String): String
-    fun settingsImportDialogTitle(count: Int): String
+    fun settingsImportDialogTitle(subCount: Int, paymentCount: Int): String
     fun healthProgressTitle(passed: Int, total: Int): String
 
     fun toastRatesUpdated(hkd: String, usd: String): String
@@ -360,8 +427,8 @@ interface AppStrings {
     fun toastDeleted(name: String): String
     fun toastReactivated(name: String): String
     fun toastReminderTimeUpdated(timeStr: String): String
-    fun toastImported(count: Int): String
-    fun toastExportSuccess(count: Int): String
+    fun toastImported(subCount: Int, paymentCount: Int): String
+    fun toastExportSuccess(subCount: Int, paymentCount: Int): String
     fun toastExportFailed(reason: String): String
     fun toastImportFailed(reason: String): String
 
@@ -377,8 +444,8 @@ interface AppStrings {
     fun vaultPinLockoutMessage(seconds: Int): String
     fun vaultViewerPdfPageIndicator(page: Int, total: Int): String
     fun editorLinkedVaultCountDesc(count: Int): String
-    fun settingsScmImportModeTitle(subCount: Int, memoCount: Int): String
-    fun toastScmImportSuccess(subCount: Int, memoCount: Int): String
+    fun settingsScmImportModeTitle(subCount: Int, memoCount: Int, paymentCount: Int): String
+    fun toastScmImportSuccess(subCount: Int, memoCount: Int, paymentCount: Int): String
     fun toastScmFailed(reason: String): String
 }
 

@@ -9,10 +9,15 @@ import com.shoucaimiao.app.data.backup.BackupManager
 import com.shoucaimiao.app.data.preferences.AppSettings
 import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
+import com.shoucaimiao.app.domain.logic.BillingDateCalculator
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.logic.PaymentRecordFactory
+import com.shoucaimiao.app.domain.logic.PaymentStatsCalculator
 import com.shoucaimiao.app.domain.logic.StatsCalculator
+import com.shoucaimiao.app.domain.logic.SubscriptionSpendSummary
 import com.shoucaimiao.app.domain.logic.SubscriptionStats
 import com.shoucaimiao.app.domain.model.AppLanguage
+import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.PaymentRecord
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
@@ -38,7 +43,11 @@ data class MainUiState(
     val allSubscriptions: List<Subscription> = emptyList(),
     val pendingSubscriptions: List<Subscription> = emptyList(),
     val pendingConfirmSubscriptions: List<Subscription> = emptyList(),
+    val pendingConfirmOnlySubscriptions: List<Subscription> = emptyList(),
+    val urgentBadgeCount: Int = 0,
     val pendingTotalYuan: BigDecimal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+    val paymentRecords: List<PaymentRecord> = emptyList(),
+    val subscriptionSpendMap: Map<Long, SubscriptionSpendSummary> = emptyMap(),
     val stats: SubscriptionStats = StatsCalculator.calculate(emptyList(), LocalDate.now()),
     val settings: AppSettings = AppSettings()
 )
@@ -55,10 +64,11 @@ class MainViewModel(
 
     val uiState: StateFlow<MainUiState> = combine(
         container.repository.observeAll(),
+        container.paymentRepository.observeAll(),
         container.settingsDataStore.settingsFlow,
         todayFlow,
         refreshingRatesFlow
-    ) { subs, settings, today, isRefreshingRates ->
+    ) { subs, payments, settings, today, isRefreshingRates ->
         val rateTable = settings.exchangeRateTable
         val pending = subs
             .filter { DueWindowEvaluator.isPending(it, today) }
@@ -67,15 +77,32 @@ class MainViewModel(
                     .thenByDescending { rateTable.convertCentsToCnyExact(it.priceCents, it.currency) }
             )
 
-        val pendingConfirm = subs.filter {
-            it.status == SubscriptionStatus.ACTIVE && it.pendingConfirm
-        }
+        val pendingConfirm = subs.filter { DueWindowEvaluator.isPendingConfirm(it) }
+        val pendingConfirmOnly = pendingConfirm
+            .filter { !DueWindowEvaluator.isPending(it, today) }
+            .sortedWith(
+                compareBy<Subscription> { sub ->
+                    val anchorDay = if (sub.cycleType == CycleType.CUSTOM_DAYS) {
+                        sub.nextDueDate.dayOfMonth
+                    } else {
+                        sub.anchorDay
+                    }
+                    sub.pendingConfirmDueDate ?: BillingDateCalculator.previousDueDate(
+                        currentDueDate = sub.nextDueDate,
+                        anchorDay = anchorDay,
+                        cycleType = sub.cycleType,
+                        customCycleDays = sub.customCycleDays
+                    )
+                }.thenByDescending { rateTable.convertCentsToCnyExact(it.priceCents, it.currency) }
+            )
 
         val pendingTotalYuan = pending
             .fold(BigDecimal.ZERO) { acc, sub ->
                 acc.add(rateTable.convertCentsToCnyExact(sub.priceCents, sub.currency))
             }
             .setScale(2, RoundingMode.HALF_UP)
+
+        val spendMap = PaymentStatsCalculator.summarizeBySubscription(payments, today.year)
 
         MainUiState(
             isLoading = false,
@@ -84,7 +111,11 @@ class MainViewModel(
             allSubscriptions = subs,
             pendingSubscriptions = pending,
             pendingConfirmSubscriptions = pendingConfirm,
+            pendingConfirmOnlySubscriptions = pendingConfirmOnly,
+            urgentBadgeCount = pending.size + pendingConfirmOnly.size,
             pendingTotalYuan = pendingTotalYuan,
+            paymentRecords = payments,
+            subscriptionSpendMap = spendMap,
             stats = StatsCalculator.calculate(subs, today, rateTable),
             settings = settings
         )
@@ -170,8 +201,13 @@ class MainViewModel(
 
     fun markRenewed(subscriptionId: Long) {
         viewModelScope.launch {
-            container.reminderCoordinator.markRenewed(subscriptionId)
-            _toastMessage.value = currentStrings().toastMarkedRenewed
+            val recorded = container.reminderCoordinator.markRenewed(subscriptionId)
+            val strings = currentStrings()
+            _toastMessage.value = if (recorded) {
+                strings.toastMarkedRenewedRecorded
+            } else {
+                strings.toastMarkedRenewed
+            }
         }
     }
 
@@ -204,8 +240,80 @@ class MainViewModel(
 
     fun confirmAutoRenewalChecked(subscriptionId: Long) {
         viewModelScope.launch {
-            container.reminderCoordinator.confirmAutoRenewalChecked(subscriptionId)
-            _toastMessage.value = currentStrings().toastConfirmedCharge
+            val recorded = container.reminderCoordinator.confirmAutoRenewalChecked(subscriptionId)
+            val strings = currentStrings()
+            _toastMessage.value = if (recorded) {
+                strings.toastConfirmedChargeRecorded
+            } else {
+                strings.toastConfirmedCharge
+            }
+        }
+    }
+
+    fun addManualPayment(
+        subscriptionId: Long?,
+        subscriptionName: String,
+        category: String,
+        currency: String,
+        paidAmountCents: Long,
+        paidDate: LocalDate,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val rateTable = container.settingsDataStore.getSettingsOnce().exchangeRateTable
+            val record = PaymentRecordFactory.fromManualEntry(
+                subscriptionId = subscriptionId,
+                subscriptionName = subscriptionName,
+                category = Subscription.normalizeCategory(category),
+                currency = currency,
+                paidAmountCents = paidAmountCents,
+                paidDate = paidDate,
+                note = note,
+                rateTable = rateTable
+            )
+            container.paymentRepository.upsert(record)
+            container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+            _toastMessage.value = currentStrings().toastPaymentAdded
+            onDone()
+        }
+    }
+
+    fun updatePaymentRecord(
+        existing: PaymentRecord,
+        subscriptionName: String,
+        category: String,
+        currency: String,
+        paidAmountCents: Long,
+        paidDate: LocalDate,
+        note: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val rateTable = container.settingsDataStore.getSettingsOnce().exchangeRateTable
+            val updated = PaymentRecordFactory.applyEdit(
+                existing = existing,
+                subscriptionName = subscriptionName,
+                category = Subscription.normalizeCategory(category),
+                currency = currency,
+                paidAmountCents = paidAmountCents,
+                paidDate = paidDate,
+                note = note,
+                rateTable = rateTable
+            )
+            container.paymentRepository.upsert(updated)
+            container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+            _toastMessage.value = currentStrings().toastPaymentUpdated
+            onDone()
+        }
+    }
+
+    fun deletePaymentRecord(recordId: Long, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            container.paymentRepository.deleteById(recordId)
+            container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+            _toastMessage.value = currentStrings().toastPaymentDeleted
+            onDone()
         }
     }
 
@@ -299,6 +407,7 @@ class MainViewModel(
                 )
             }
             val exportKeyToNewSubId = LinkedHashMap<Int, Long>()
+            var importedPaymentCount = 0
             if (overwriteAll) {
                 val insertedIds = container.repository.replaceAllAndReturnIds(normalizedSubs)
                 bundle.subscriptions.forEachIndexed { idx, (exportKey, _) ->
@@ -315,6 +424,7 @@ class MainViewModel(
                         )
                     }
                     container.paymentRepository.replaceAll(remappedPayments)
+                    importedPaymentCount = remappedPayments.size
                 }
             } else {
                 bundle.subscriptions.forEachIndexed { idx, (exportKey, _) ->
@@ -337,11 +447,12 @@ class MainViewModel(
                     }
                     if (newPayments.isNotEmpty()) {
                         container.paymentRepository.insertAll(newPayments)
+                        importedPaymentCount = newPayments.size
                     }
                 }
             }
             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-            _toastMessage.value = currentStrings().toastImported(normalizedSubs.size)
+            _toastMessage.value = currentStrings().toastImported(normalizedSubs.size, importedPaymentCount)
         }
     }
 

@@ -155,7 +155,12 @@ fun SettingsScreen(
                     }
                 }
                 if (result.isSuccess) {
-                    onShowMessage(strings.toastExportSuccess(uiState.allSubscriptions.size))
+                    onShowMessage(
+                        strings.toastExportSuccess(
+                            uiState.allSubscriptions.size,
+                            uiState.paymentRecords.size
+                        )
+                    )
                 } else {
                     onShowMessage(
                         strings.toastExportFailed(
@@ -603,7 +608,10 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = strings.settingsBackupDesc(uiState.allSubscriptions.size),
+                        text = strings.settingsBackupDesc(
+                            uiState.allSubscriptions.size,
+                            uiState.paymentRecords.size
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -731,7 +739,8 @@ fun SettingsScreen(
                 Text(
                     strings.settingsScmImportModeTitle(
                         scmSummary.subscriptionCount,
-                        scmSummary.memoCount
+                        scmSummary.memoCount,
+                        scmSummary.paymentCount
                     )
                 )
             },
@@ -764,7 +773,14 @@ fun SettingsScreen(
         val bundle = pendingImportedBundle!!
         AlertDialog(
             onDismissRequest = { pendingImportedBundle = null },
-            title = { Text(strings.settingsImportDialogTitle(bundle.subscriptions.size)) },
+            title = {
+                Text(
+                    strings.settingsImportDialogTitle(
+                        bundle.subscriptions.size,
+                        bundle.payments.size
+                    )
+                )
+            },
             text = { Text(strings.settingsImportDialogBody) },
             confirmButton = {
                 TextButton(

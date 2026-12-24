@@ -139,7 +139,7 @@ fun ShoucaimiaoNavApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in TOP_LEVEL_ROUTES
-    val pendingCount = uiState.pendingSubscriptions.size
+    val pendingCount = uiState.urgentBadgeCount
 
     LaunchedEffect(vaultState.isUnlocked, currentRoute) {
         val isVaultRoute = currentRoute?.startsWith("memo") == true
@@ -332,6 +332,7 @@ fun ShoucaimiaoNavApp(
                     onEditSubscription = { id -> navController.navigate(AppRoutes.editorEdit(id)) },
                     onMarkRenewed = viewModel::markRenewed,
                     onMarkCancelled = viewModel::markCancelled,
+                    onConfirmAutoRenewed = viewModel::confirmAutoRenewalChecked,
                     onSnooze = viewModel::snooze
                 )
             }
@@ -450,7 +451,12 @@ fun ShoucaimiaoNavApp(
             }
 
             composable(AppRoutes.STATS) {
-                StatsScreen(uiState = uiState)
+                StatsScreen(
+                    uiState = uiState,
+                    onAddPayment = viewModel::addManualPayment,
+                    onUpdatePayment = viewModel::updatePaymentRecord,
+                    onDeletePayment = viewModel::deletePaymentRecord
+                )
             }
 
             composable(AppRoutes.SETTINGS) {
@@ -511,6 +517,7 @@ fun ShoucaimiaoNavApp(
                 val target = uiState.allSubscriptions.firstOrNull { it.id == subId }
                 if (target != null) {
                     val linkedMemoCount = vaultState.memoCountsBySubscription[target.id] ?: 0
+                    val subPayments = uiState.paymentRecords.filter { it.subscriptionId == target.id }
                     SubscriptionEditorScreen(
                         existing = target,
                         today = uiState.today,
@@ -538,6 +545,11 @@ fun ShoucaimiaoNavApp(
                                 navigateTopLevel(AppRoutes.MEMO)
                             }
                         },
+                        paymentRecords = subPayments,
+                        spendSummary = uiState.subscriptionSpendMap[target.id],
+                        onAddPayment = viewModel::addManualPayment,
+                        onUpdatePayment = viewModel::updatePaymentRecord,
+                        onDeletePayment = viewModel::deletePaymentRecord,
                         onBack = { navController.popBackStack() },
                         onSave = { sub ->
                             viewModel.saveSubscription(sub) {

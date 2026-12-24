@@ -1073,6 +1073,7 @@ class VaultViewModel(
 
                         try {
                             val exportKeyToNewSubId = LinkedHashMap<Int, Long>()
+                            var importedPaymentCount = 0
                             if (overwriteAll) {
                                 val normalizedSubs = stagedBundle.subscriptions.map {
                                     it.subscription.copy(id = 0L)
@@ -1094,6 +1095,7 @@ class VaultViewModel(
                                         )
                                     }
                                     container.paymentRepository.replaceAll(remappedPayments)
+                                    importedPaymentCount = remappedPayments.size
                                 }
                                 val memosToReplace = stagedBundle.memos.map { memoRec ->
                                     memoRec.memo.copy(
@@ -1129,6 +1131,7 @@ class VaultViewModel(
                                     }
                                     if (newPayments.isNotEmpty()) {
                                         container.paymentRepository.insertAll(newPayments)
+                                        importedPaymentCount = newPayments.size
                                     }
                                 }
                                 for (memoRec in stagedBundle.memos) {
@@ -1145,7 +1148,11 @@ class VaultViewModel(
                                 }
                             }
                             container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-                            stagedBundle.subscriptions.size to stagedBundle.memos.size
+                            Triple(
+                                stagedBundle.subscriptions.size,
+                                stagedBundle.memos.size,
+                                importedPaymentCount
+                            )
                         } catch (dbErr: Throwable) {
                             for (stagedId in newlyStagedIds) {
                                 runCatching { container.vaultBlobStore.deleteBlob(stagedId) }
@@ -1156,7 +1163,11 @@ class VaultViewModel(
                     synchronized(thumbnailCache) {
                         thumbnailCache.evictAll()
                     }
-                    _toastMessage.value = strings.toastScmImportSuccess(counts.first, counts.second)
+                    _toastMessage.value = strings.toastScmImportSuccess(
+                        counts.first,
+                        counts.second,
+                        counts.third
+                    )
                 } finally {
                     dekSnapshot.fill(0)
                 }

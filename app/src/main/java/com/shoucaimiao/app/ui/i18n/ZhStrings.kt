@@ -6,6 +6,7 @@ import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.MemoCategory
 import com.shoucaimiao.app.domain.model.MemoTemplate
+import com.shoucaimiao.app.domain.model.PaymentRecordSource
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
@@ -44,8 +45,8 @@ object ZhStrings : AppStrings {
     override val trialEndsPrefix: String = "试用截止"
     override val nextDuePrefix: String = "下次扣款"
     override val pendingConfirmPrompt: String = "已过上期扣款日并自动顺延，请核对是否已真实扣款喵："
-    override val confirmChargedBtn: String = "确认已扣款"
-    override val actuallyCancelledBtn: String = "其实已取消"
+    override val confirmChargedBtn: String = "已扣款记账"
+    override val actuallyCancelledBtn: String = "未扣/已取消"
     override val markCancelledShortBtn: String = "已取消"
     override val markRenewedAdvanceBtn: String = "已续费（顺延下期）"
     override val reactivateBtn: String = "重新启用"
@@ -74,6 +75,49 @@ object ZhStrings : AppStrings {
     override val statsBreakdownTitle: String = "分类支出占比"
     override val statsEmptyText: String = "暂无生效中的订阅数据喵～"
     override val statsDonutCenterTop: String = "月均合计"
+    override val statsTabForecast: String = "预算概览"
+    override val statsTabPayments: String = "实付账单"
+    override val statsAddPaymentBtn: String = "+ 补记"
+    override val statsViewPaymentsLink: String = "查看账单 →"
+    override val statsPaymentsThisMonthLabel: String = "本月实付"
+    override val statsPaymentsMonthAvgLabel: String = "月均实付"
+    override val statsPaymentsAllMonthsChip: String = "全年"
+    override val statsPaymentsPrevYearDesc: String = "上一年"
+    override val statsPaymentsNextYearDesc: String = "下一年"
+    override val statsPaymentsEmptyTitle: String = "还没有实付账单记录喵～"
+    override val statsPaymentsEmptySubtitle: String = "点击「已续费」或「已扣款记账」时会自动记入这里，也可以手动补记历史账单。"
+    override val statsPaymentsBackfillBtn: String = "+ 补记一笔历史账单"
+    override val statsPaymentsYearEmptyHint: String = "当前筛选范围内没有实付记录喵～"
+
+    override val paymentEditorAddTitle: String = "补记实付账单"
+    override val paymentEditorEditTitle: String = "编辑实付流水"
+    override val paymentEditorSelectSubLabel: String = "关联订阅（可选）"
+    override val paymentEditorCustomModeChip: String = "自定义条目"
+    override val paymentEditorNameLabel: String = "账单名称 *"
+    override val paymentEditorNamePlaceholder: String = "例如：哔哩哔哩大会员、旧版网盘"
+    override val paymentEditorCategoryLabel: String = "分类"
+    override val paymentEditorCurrencyLabel: String = "支付币种"
+    override val paymentEditorAmountLabel: String = "实付金额 *"
+    override val paymentEditorAmountPlaceholder: String = "例如：0 或 19.90"
+    override val paymentEditorDateLabel: String = "实付日期"
+    override val paymentEditorNoteLabel: String = "备注（选填）"
+    override val paymentEditorNotePlaceholder: String = "例如：年付折扣 / 礼品卡抵扣"
+    override val paymentEditorSaveAddBtn: String = "保存流水"
+    override val paymentEditorSaveEditBtn: String = "保存修改"
+    override val paymentEditorDeleteBtn: String = "删除此笔流水"
+    override val paymentEditorDeleteDialogTitle: String = "确认删除此笔流水？"
+    override val paymentEditorDeleteDialogBody: String = "删除后仅移除这条历史实付记录，不会改动对应订阅的下次到期日喵。"
+    override val paymentEditorErrEmptyName: String = "请输入账单名称喵～"
+    override val paymentEditorErrInvalidAmount: String = "请输入有效且不小于 0 的金额喵～"
+    override val paymentEditorLockedRateHint: String = "编辑原币种时已锁定历史汇率"
+
+    override val urgentPendingConfirmSubtitle: String = "已过上期扣款日并顺延；点「已扣款记账」自动记入账单，点「未扣/已取消」不会记账。"
+    override val urgentCoveredDueDatePrefix: String = "上期扣款日"
+    override val urgentFooterPendingConfirmOnlyTitle: String = "待核对自动续费"
+
+    override val editorHistoryCardTitle: String = "历史实付"
+    override val editorHistoryEmptyDesc: String = "暂无实付流水，可点击右上角「+ 补记」录入过往扣款。"
+    override val editorHistoryCollapse: String = "收起"
 
     override val editorNewTitle: String = "新增订阅"
     override val editorEditTitle: String = "编辑订阅"
@@ -133,7 +177,7 @@ object ZhStrings : AppStrings {
     override val settingsImportBtn: String = "导入 JSON"
     override val settingsBackupFilePrefix: String = "守财喵备份"
     override val settingsAboutDesc: String = "所有订阅数据 100% 本地存储（仅拉取公开汇率），已自动适配主流安卓机型。后续版本将陆续推出「加密图文备忘录」与「AI 智能管家」喵～"
-    override val settingsImportDialogBody: String = "请选择导入方式喵：\n• 合并追加：保留现有订阅，追加备份中的记录\n• 覆盖替换：清空当前全部数据，完全恢复为备份文件内容"
+    override val settingsImportDialogBody: String = "请选择导入方式喵：\n• 合并追加：保留现有订阅与账单，追加并去重备份记录\n• 覆盖替换：替换为备份文件内容（旧版不含流水时不清空现有实付）"
     override val settingsImportMergeBtn: String = "合并追加"
     override val settingsImportOverwriteBtn: String = "覆盖替换"
 
@@ -158,12 +202,17 @@ object ZhStrings : AppStrings {
 
     override val toastRatesFailed: String = "当前网络无法获取最新汇率，继续使用本地缓存/参考汇率喵～"
     override val toastMarkedRenewed: String = "已顺延到下个周期喵！"
+    override val toastMarkedRenewedRecorded: String = "已续费并记入实付账单喵！"
     override val toastMarkedCancelled: String = "已标记为取消，不再提醒喵～"
     override val toastSnoozed: String = "好的喵，稍后再提醒主人～"
     override val toastConfirmedCharge: String = "已确认本期扣款喵～"
+    override val toastConfirmedChargeRecorded: String = "已核对扣款并记入实付账单喵～"
+    override val toastPaymentAdded: String = "已补记实付账单喵！"
+    override val toastPaymentUpdated: String = "实付流水已更新喵～"
+    override val toastPaymentDeleted: String = "已删除该笔流水（订阅到期日不变）"
     override val toastTestNotifSent: String = "测试通知已发送喵！可退回桌面查看角标～"
     override val toastTestNotifBlocked: String = "通知权限未开启，请先在第 1 项授予通知权限喵！"
-    override val toastImportEmpty: String = "备份文件中没有任何订阅记录喵"
+    override val toastImportEmpty: String = "备份文件中没有任何订阅或实付记录喵"
 
     override val vaultTitle: String = "私密备忘录"
     override val vaultSetupTitle: String = "开启私密账号保险箱"
@@ -373,12 +422,35 @@ object ZhStrings : AppStrings {
     override fun emptyCategoryTitle(catLabel: String): String = "「$catLabel」分类下还没有订阅喵～"
 
     override fun urgentPeekBannerTitle(count: Int): String = "主人注意喵！$count 项订阅即将扣款或已逾期"
+    override fun urgentSectionDueTitle(count: Int): String = "临近扣款 / 已逾期 ($count)"
+    override fun urgentSectionPendingConfirmTitle(count: Int): String = "自动续费待核对 ($count)"
     override fun snoozedUntilBadge(timeStr: String): String = "稍后提醒：$timeStr"
     override fun urgentFooterCount(count: Int): String = "共 $count 项待处理订阅"
+    override fun urgentFooterPendingConfirmCount(count: Int): String = "待核对 $count 项"
+    override fun urgentHistoricalSpendLine(count: Int, totalYuan: String): String =
+        "历史已付 $count 笔 · ¥$totalYuan"
 
     override fun statsMonthlySubtitle(activeCount: Int): String =
         "当前共 $activeCount 项生效中订阅 · 外币订阅已按汇率折算人民币"
     override fun statsPerMonthSuffix(yuan: String, percent: String): String = "¥$yuan/月 · $percent"
+    override fun statsYtdStripText(year: Int, totalYuan: String, count: Int): String =
+        "$year 年累计实付 ¥$totalYuan · 共 $count 笔"
+    override fun statsPaymentsYearTitle(year: Int): String = "$year 年"
+    override fun statsPaymentsYearHeroLabel(year: Int): String = "$year 年累计实付"
+    override fun statsPaymentsCountLabel(count: Int): String = "共 $count 笔"
+    override fun statsPaymentsMonthLabel(month: Int): String = "${month}月"
+    override fun statsPaymentsMonthGroupTitle(year: Int, month: Int): String = "$year 年 $month 月"
+    override fun statsPaymentsFilteredMonthBadge(year: Int, month: Int): String =
+        "筛选：$year 年 $month 月（点击柱子清除）"
+    override fun paymentSourceLabel(source: PaymentRecordSource): String = when (source) {
+        PaymentRecordSource.MANUAL_RENEW -> "续费"
+        PaymentRecordSource.AUTO_CONFIRM -> "核对"
+        PaymentRecordSource.MANUAL_ENTRY -> "补记"
+    }
+    override fun paymentEditorDateBtn(dateStr: String): String = "实付日期：$dateStr（点击修改）"
+    override fun editorHistorySummary(count: Int, totalYuan: String): String =
+        "已累计实付 $count 笔 · 共 ¥$totalYuan"
+    override fun editorHistoryShowAll(count: Int): String = "展开全部 ($count)"
 
     override fun editorAmountLabel(currencyName: String, code: String): String =
         "金额（$currencyName $code） *"
@@ -402,10 +474,11 @@ object ZhStrings : AppStrings {
         "$sourceLabel · 更新于 $timeStr"
     override fun settingsRatesOffline(sourceLabel: String): String =
         "$sourceLabel · 联网后可刷新最新汇率"
-    override fun settingsBackupDesc(count: Int): String =
-        "通过系统原生文件选择器导出或导入标准 JSON 文件，全程离线无云端传输（当前共 $count 条记录）。"
+    override fun settingsBackupDesc(subCount: Int, paymentCount: Int): String =
+        "通过系统原生文件选择器导出或导入标准 JSON 文件，全程离线无云端传输（当前共 $subCount 条订阅、$paymentCount 笔实付）。"
     override fun settingsAboutTitle(versionName: String): String = "守财喵 v$versionName · 全安卓通用版"
-    override fun settingsImportDialogTitle(count: Int): String = "发现 $count 条备份订阅"
+    override fun settingsImportDialogTitle(subCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "发现 $subCount 条订阅 + $paymentCount 笔实付" else "发现 $subCount 条备份订阅"
     override fun healthProgressTitle(passed: Int, total: Int): String = "体检进度：已完成 $passed / $total 项"
 
     override fun toastRatesUpdated(hkd: String, usd: String): String =
@@ -414,8 +487,10 @@ object ZhStrings : AppStrings {
     override fun toastDeleted(name: String): String = "已删除「$name」"
     override fun toastReactivated(name: String): String = "已重新启用「$name」喵～"
     override fun toastReminderTimeUpdated(timeStr: String): String = "每日提醒时间已更新为 $timeStr 喵～"
-    override fun toastImported(count: Int): String = "成功导入 $count 条订阅数据喵！"
-    override fun toastExportSuccess(count: Int): String = "成功导出 $count 条订阅到 JSON 备份喵！"
+    override fun toastImported(subCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "成功导入 $subCount 条订阅与 $paymentCount 笔实付喵！" else "成功导入 $subCount 条订阅数据喵！"
+    override fun toastExportSuccess(subCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "成功导出 $subCount 条订阅与 $paymentCount 笔实付到 JSON 喵！" else "成功导出 $subCount 条订阅到 JSON 备份喵！"
     override fun toastExportFailed(reason: String): String = "导出失败：$reason"
     override fun toastImportFailed(reason: String): String = "备份文件解析失败：$reason"
 
@@ -460,9 +535,11 @@ object ZhStrings : AppStrings {
     override fun vaultViewerPdfPageIndicator(page: Int, total: Int): String = "第 $page / $total 页"
     override fun editorLinkedVaultCountDesc(count: Int): String =
         "🔒 已关联 $count 条加密备忘录（未解锁前标题与内容全程隐藏）"
-    override fun settingsScmImportModeTitle(subCount: Int, memoCount: Int): String =
-        "解析成功：$subCount 条订阅 + $memoCount 条私密备忘"
-    override fun toastScmImportSuccess(subCount: Int, memoCount: Int): String =
-        "成功还原 $subCount 条订阅与 $memoCount 条私密备忘喵！"
+    override fun settingsScmImportModeTitle(subCount: Int, memoCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "解析成功：$subCount 条订阅 · $paymentCount 笔实付 · $memoCount 条备忘"
+        else "解析成功：$subCount 条订阅 + $memoCount 条私密备忘"
+    override fun toastScmImportSuccess(subCount: Int, memoCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "成功还原 $subCount 条订阅、$paymentCount 笔实付与 $memoCount 条备忘喵！"
+        else "成功还原 $subCount 条订阅与 $memoCount 条私密备忘喵！"
     override fun toastScmFailed(reason: String): String = "加密备份处理失败：$reason"
 }

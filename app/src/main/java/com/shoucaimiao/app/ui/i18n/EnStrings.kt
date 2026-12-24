@@ -6,6 +6,7 @@ import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.MemoCategory
 import com.shoucaimiao.app.domain.model.MemoTemplate
+import com.shoucaimiao.app.domain.model.PaymentRecordSource
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
@@ -44,8 +45,8 @@ object EnStrings : AppStrings {
     override val trialEndsPrefix: String = "Trial ends"
     override val nextDuePrefix: String = "Next due"
     override val pendingConfirmPrompt: String = "Auto-advanced past last due date — please verify whether you were charged:"
-    override val confirmChargedBtn: String = "Confirmed"
-    override val actuallyCancelledBtn: String = "Was Cancelled"
+    override val confirmChargedBtn: String = "Charged & Log"
+    override val actuallyCancelledBtn: String = "Not Charged"
     override val markCancelledShortBtn: String = "Cancelled"
     override val markRenewedAdvanceBtn: String = "Renewed"
     override val reactivateBtn: String = "Reactivate"
@@ -74,6 +75,49 @@ object EnStrings : AppStrings {
     override val statsBreakdownTitle: String = "Category Breakdown"
     override val statsEmptyText: String = "No active subscriptions to analyze yet~"
     override val statsDonutCenterTop: String = "Monthly"
+    override val statsTabForecast: String = "Forecast"
+    override val statsTabPayments: String = "Payments"
+    override val statsAddPaymentBtn: String = "+ Add"
+    override val statsViewPaymentsLink: String = "View Ledger →"
+    override val statsPaymentsThisMonthLabel: String = "This Month"
+    override val statsPaymentsMonthAvgLabel: String = "Monthly Avg"
+    override val statsPaymentsAllMonthsChip: String = "Full Year"
+    override val statsPaymentsPrevYearDesc: String = "Previous year"
+    override val statsPaymentsNextYearDesc: String = "Next year"
+    override val statsPaymentsEmptyTitle: String = "No payment records yet~"
+    override val statsPaymentsEmptySubtitle: String = "Marking a renewal or verifying an auto-charge logs it here automatically, or backfill past bills manually."
+    override val statsPaymentsBackfillBtn: String = "+ Backfill Past Payment"
+    override val statsPaymentsYearEmptyHint: String = "No payments recorded for this filter~"
+
+    override val paymentEditorAddTitle: String = "Add Payment Record"
+    override val paymentEditorEditTitle: String = "Edit Payment Record"
+    override val paymentEditorSelectSubLabel: String = "Link Subscription (optional)"
+    override val paymentEditorCustomModeChip: String = "Custom"
+    override val paymentEditorNameLabel: String = "Item Name *"
+    override val paymentEditorNamePlaceholder: String = "e.g. Netflix, Legacy Cloud Plan"
+    override val paymentEditorCategoryLabel: String = "Category"
+    override val paymentEditorCurrencyLabel: String = "Currency"
+    override val paymentEditorAmountLabel: String = "Amount Paid *"
+    override val paymentEditorAmountPlaceholder: String = "e.g. 0 or 19.90"
+    override val paymentEditorDateLabel: String = "Payment Date"
+    override val paymentEditorNoteLabel: String = "Note (optional)"
+    override val paymentEditorNotePlaceholder: String = "e.g. Annual promo / Gift card"
+    override val paymentEditorSaveAddBtn: String = "Save Payment"
+    override val paymentEditorSaveEditBtn: String = "Save Changes"
+    override val paymentEditorDeleteBtn: String = "Delete Record"
+    override val paymentEditorDeleteDialogTitle: String = "Delete Payment Record?"
+    override val paymentEditorDeleteDialogBody: String = "This only removes the payment history record and will not change the subscription's next due date."
+    override val paymentEditorErrEmptyName: String = "Please enter an item name~"
+    override val paymentEditorErrInvalidAmount: String = "Please enter a valid amount >= 0~"
+    override val paymentEditorLockedRateHint: String = "Locked original exchange rate"
+
+    override val urgentPendingConfirmSubtitle: String = "Already rolled over past last billing date. Tap Charged & Log to record, or Not Charged to cancel without logging."
+    override val urgentCoveredDueDatePrefix: String = "Covered Due Date"
+    override val urgentFooterPendingConfirmOnlyTitle: String = "Auto-Renewals to Verify"
+
+    override val editorHistoryCardTitle: String = "Payment History"
+    override val editorHistoryEmptyDesc: String = "No payment records yet. Tap \"+ Add\" to backfill past charges."
+    override val editorHistoryCollapse: String = "Collapse"
 
     override val editorNewTitle: String = "New Subscription"
     override val editorEditTitle: String = "Edit Subscription"
@@ -133,7 +177,7 @@ object EnStrings : AppStrings {
     override val settingsImportBtn: String = "Import JSON"
     override val settingsBackupFilePrefix: String = "PennyCat_Backup"
     override val settingsAboutDesc: String = "100% local subscription storage (network used only for public exchange rates), tailored for major Android OEMs."
-    override val settingsImportDialogBody: String = "Choose how to import:\n• Merge & Append: Keep current subscriptions and add imported ones\n• Overwrite All: Replace all existing records with this backup"
+    override val settingsImportDialogBody: String = "Choose how to import:\n• Merge & Append: Keep existing data and add backup records (deduplicated)\n• Overwrite All: Replace with backup contents (legacy backups without payments keep current history)"
     override val settingsImportMergeBtn: String = "Merge & Append"
     override val settingsImportOverwriteBtn: String = "Overwrite All"
 
@@ -158,12 +202,17 @@ object EnStrings : AppStrings {
 
     override val toastRatesFailed: String = "Could not reach rate server — using cached/reference rates~"
     override val toastMarkedRenewed: String = "Advanced to next billing cycle!"
+    override val toastMarkedRenewedRecorded: String = "Renewed & logged to payment history!"
     override val toastMarkedCancelled: String = "Marked cancelled — alerts stopped~"
     override val toastSnoozed: String = "Got it, meow — snoozed for later~"
     override val toastConfirmedCharge: String = "Billing charge confirmed~"
+    override val toastConfirmedChargeRecorded: String = "Charge verified & logged to payment history~"
+    override val toastPaymentAdded: String = "Payment record added!"
+    override val toastPaymentUpdated: String = "Payment record updated~"
+    override val toastPaymentDeleted: String = "Payment record deleted (due date unchanged)"
     override val toastTestNotifSent: String = "Test alert sent! Check your home screen badge~"
     override val toastTestNotifBlocked: String = "Notifications disabled — please complete Step 1 first!"
-    override val toastImportEmpty: String = "No subscription records found in backup file"
+    override val toastImportEmpty: String = "No subscription or payment records found in backup file"
 
     override val vaultTitle: String = "Encrypted Vault"
     override val vaultSetupTitle: String = "Enable Private Credential Vault"
@@ -377,15 +426,53 @@ object EnStrings : AppStrings {
     override fun allCategoriesChip(count: Int): String = "All ($count)"
     override fun emptyCategoryTitle(catLabel: String): String = "No subscriptions under \"$catLabel\" yet~"
 
+    private val englishMonthsShort = listOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
+    private val englishMonthsLong = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+
     override fun urgentPeekBannerTitle(count: Int): String =
         if (count == 1) "Heads up! 1 subscription due soon or overdue" else "Heads up! $count subscriptions due soon or overdue"
+    override fun urgentSectionDueTitle(count: Int): String = "Due Soon / Overdue ($count)"
+    override fun urgentSectionPendingConfirmTitle(count: Int): String = "Verify Auto-Renewals ($count)"
     override fun snoozedUntilBadge(timeStr: String): String = "Snoozed: $timeStr"
     override fun urgentFooterCount(count: Int): String =
         if (count == 1) "1 pending subscription" else "$count pending subscriptions"
+    override fun urgentFooterPendingConfirmCount(count: Int): String =
+        if (count == 1) "1 item to verify" else "$count items to verify"
+    override fun urgentHistoricalSpendLine(count: Int, totalYuan: String): String =
+        if (count == 1) "Paid to date: 1 payment · ¥$totalYuan"
+        else "Paid to date: $count payments · ¥$totalYuan"
 
     override fun statsMonthlySubtitle(activeCount: Int): String =
         "$activeCount active · Foreign currencies converted to CNY"
     override fun statsPerMonthSuffix(yuan: String, percent: String): String = "¥$yuan/mo · $percent"
+    override fun statsYtdStripText(year: Int, totalYuan: String, count: Int): String =
+        "$year paid YTD: ¥$totalYuan · " + if (count == 1) "1 record" else "$count records"
+    override fun statsPaymentsYearTitle(year: Int): String = "$year"
+    override fun statsPaymentsYearHeroLabel(year: Int): String = "$year Total Paid"
+    override fun statsPaymentsCountLabel(count: Int): String =
+        if (count == 1) "1 record" else "$count records"
+    override fun statsPaymentsMonthLabel(month: Int): String =
+        englishMonthsShort.getOrElse(month - 1) { month.toString() }
+    override fun statsPaymentsMonthGroupTitle(year: Int, month: Int): String =
+        "${englishMonthsLong.getOrElse(month - 1) { month.toString() }} $year"
+    override fun statsPaymentsFilteredMonthBadge(year: Int, month: Int): String =
+        "Filtered: ${englishMonthsShort.getOrElse(month - 1) { month.toString() }} $year (tap bar to clear)"
+    override fun paymentSourceLabel(source: PaymentRecordSource): String = when (source) {
+        PaymentRecordSource.MANUAL_RENEW -> "Renewed"
+        PaymentRecordSource.AUTO_CONFIRM -> "Verified"
+        PaymentRecordSource.MANUAL_ENTRY -> "Manual"
+    }
+    override fun paymentEditorDateBtn(dateStr: String): String = "Paid on: $dateStr (tap to change)"
+    override fun editorHistorySummary(count: Int, totalYuan: String): String =
+        if (count == 1) "1 payment logged · ¥$totalYuan total"
+        else "$count payments logged · ¥$totalYuan total"
+    override fun editorHistoryShowAll(count: Int): String = "Show All ($count)"
 
     override fun editorAmountLabel(currencyName: String, code: String): String =
         "Amount ($currencyName $code) *"
@@ -409,10 +496,12 @@ object EnStrings : AppStrings {
         "$sourceLabel · Updated $timeStr"
     override fun settingsRatesOffline(sourceLabel: String): String =
         "$sourceLabel · Connect to refresh live rates"
-    override fun settingsBackupDesc(count: Int): String =
-        "Export or import standard JSON backups locally via system file picker ($count record(s) saved)."
+    override fun settingsBackupDesc(subCount: Int, paymentCount: Int): String =
+        "Export or import standard JSON backups locally via system file picker ($subCount subscription(s), $paymentCount payment record(s))."
     override fun settingsAboutTitle(versionName: String): String = "PennyCat v$versionName · Universal Android"
-    override fun settingsImportDialogTitle(count: Int): String = "Found $count Backup Record(s)"
+    override fun settingsImportDialogTitle(subCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "Found $subCount Subscription(s) + $paymentCount Payment(s)"
+        else "Found $subCount Backup Record(s)"
     override fun healthProgressTitle(passed: Int, total: Int): String = "Checkup Progress: $passed / $total Completed"
 
     override fun toastRatesUpdated(hkd: String, usd: String): String =
@@ -421,8 +510,12 @@ object EnStrings : AppStrings {
     override fun toastDeleted(name: String): String = "Deleted \"$name\""
     override fun toastReactivated(name: String): String = "Reactivated \"$name\"~"
     override fun toastReminderTimeUpdated(timeStr: String): String = "Daily reminder time set to $timeStr~"
-    override fun toastImported(count: Int): String = "Imported $count subscription(s)!"
-    override fun toastExportSuccess(count: Int): String = "Exported $count subscription(s) to JSON!"
+    override fun toastImported(subCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "Imported $subCount subscription(s) & $paymentCount payment(s)!"
+        else "Imported $subCount subscription(s)!"
+    override fun toastExportSuccess(subCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "Exported $subCount subscription(s) & $paymentCount payment(s) to JSON!"
+        else "Exported $subCount subscription(s) to JSON!"
     override fun toastExportFailed(reason: String): String = "Export failed: $reason"
     override fun toastImportFailed(reason: String): String = "Failed to parse backup: $reason"
 
@@ -471,9 +564,11 @@ object EnStrings : AppStrings {
     override fun editorLinkedVaultCountDesc(count: Int): String =
         if (count == 1) "🔒 1 encrypted memo linked (titles hidden while locked)"
         else "🔒 $count encrypted memos linked (titles hidden while locked)"
-    override fun settingsScmImportModeTitle(subCount: Int, memoCount: Int): String =
-        "Verified: $subCount subscription(s) + $memoCount encrypted memo(s)"
-    override fun toastScmImportSuccess(subCount: Int, memoCount: Int): String =
-        "Restored $subCount subscription(s) & $memoCount encrypted memo(s)!"
+    override fun settingsScmImportModeTitle(subCount: Int, memoCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "Verified: $subCount subscription(s), $paymentCount payment(s) & $memoCount memo(s)"
+        else "Verified: $subCount subscription(s) + $memoCount encrypted memo(s)"
+    override fun toastScmImportSuccess(subCount: Int, memoCount: Int, paymentCount: Int): String =
+        if (paymentCount > 0) "Restored $subCount subscription(s), $paymentCount payment(s) & $memoCount memo(s)!"
+        else "Restored $subCount subscription(s) & $memoCount encrypted memo(s)!"
     override fun toastScmFailed(reason: String): String = "Encrypted backup error: $reason"
 }

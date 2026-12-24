@@ -46,13 +46,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.R
+import com.shoucaimiao.app.domain.logic.BillingDateCalculator
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.logic.SubscriptionSpendSummary
 import com.shoucaimiao.app.domain.model.CurrencyCatalog
+import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.components.CategoryIconBadge
 import com.shoucaimiao.app.ui.i18n.LocalAppStrings
+import com.shoucaimiao.app.ui.stats.formatCents2
 import com.shoucaimiao.app.ui.theme.LocalAlertColors
 import com.shoucaimiao.app.ui.theme.TABULAR_NUMS
 import java.time.Instant
@@ -70,10 +74,13 @@ fun UrgentReportScreen(
     onEditSubscription: (Long) -> Unit,
     onMarkRenewed: (Long) -> Unit,
     onMarkCancelled: (Long) -> Unit,
+    onConfirmAutoRenewed: (Long) -> Unit,
     onSnooze: (Long) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val pendingList = uiState.pendingSubscriptions
+    val pendingConfirmOnlyList = uiState.pendingConfirmOnlySubscriptions
+    val allEmpty = pendingList.isEmpty() && pendingConfirmOnlyList.isEmpty()
     val rateTable = uiState.settings.exchangeRateTable
 
     Scaffold(
@@ -101,15 +108,20 @@ fun UrgentReportScreen(
             )
         },
         bottomBar = {
-            if (pendingList.isNotEmpty()) {
-                UrgentTotalFooter(
-                    count = pendingList.size,
-                    totalYuan = uiState.pendingTotalYuan.toPlainString()
-                )
+            when {
+                pendingList.isNotEmpty() -> {
+                    UrgentTotalFooter(
+                        count = pendingList.size,
+                        totalYuan = uiState.pendingTotalYuan.toPlainString()
+                    )
+                }
+                pendingConfirmOnlyList.isNotEmpty() -> {
+                    PendingConfirmOnlyFooter(count = pendingConfirmOnlyList.size)
+                }
             }
         }
     ) { innerPadding ->
-        if (pendingList.isEmpty()) {
+        if (allEmpty) {
             SafeCatEmptyState(
                 modifier = Modifier
                     .fillMaxSize()
@@ -123,23 +135,78 @@ fun UrgentReportScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "urgent_peek_banner") {
-                    UrgentPeekAlertBanner(pendingCount = pendingList.size)
+                if (pendingList.isNotEmpty()) {
+                    item(key = "urgent_peek_banner") {
+                        UrgentPeekAlertBanner(pendingCount = pendingList.size)
+                    }
+
+                    item(key = "urgent_due_header") {
+                        Text(
+                            text = strings.urgentSectionDueTitle(pendingList.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    items(
+                        items = pendingList,
+                        key = { "due_${it.id}" }
+                    ) { sub ->
+                        UrgentSubscriptionCard(
+                            subscription = sub,
+                            today = uiState.today,
+                            rateTable = rateTable,
+                            spendSummary = uiState.subscriptionSpendMap[sub.id],
+                            onClick = { onEditSubscription(sub.id) },
+                            onMarkRenewed = { onMarkRenewed(sub.id) },
+                            onMarkCancelled = { onMarkCancelled(sub.id) },
+                            onSnooze = { onSnooze(sub.id) }
+                        )
+                    }
                 }
 
-                items(
-                    items = pendingList,
-                    key = { it.id }
-                ) { sub ->
-                    UrgentSubscriptionCard(
-                        subscription = sub,
-                        today = uiState.today,
-                        rateTable = rateTable,
-                        onClick = { onEditSubscription(sub.id) },
-                        onMarkRenewed = { onMarkRenewed(sub.id) },
-                        onMarkCancelled = { onMarkCancelled(sub.id) },
-                        onSnooze = { onSnooze(sub.id) }
-                    )
+                if (pendingConfirmOnlyList.isNotEmpty()) {
+                    item(key = "urgent_confirm_header") {
+                        Column(
+                            modifier = Modifier.padding(
+                                top = if (pendingList.isNotEmpty()) 8.dp else 0.dp,
+                                start = 4.dp,
+                                end = 4.dp
+                            )
+                        ) {
+                            Text(
+                                text = strings.urgentSectionPendingConfirmTitle(
+                                    pendingConfirmOnlyList.size
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = strings.urgentPendingConfirmSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    items(
+                        items = pendingConfirmOnlyList,
+                        key = { "confirm_${it.id}" }
+                    ) { sub ->
+                        PendingConfirmUrgentCard(
+                            subscription = sub,
+                            rateTable = rateTable,
+                            spendSummary = uiState.subscriptionSpendMap[sub.id],
+                            onClick = { onEditSubscription(sub.id) },
+                            onConfirmCharged = { onConfirmAutoRenewed(sub.id) },
+                            onNotChargedCancelled = { onMarkCancelled(sub.id) },
+                            onSnooze = { onSnooze(sub.id) }
+                        )
+                    }
                 }
             }
         }
@@ -196,6 +263,7 @@ private fun UrgentSubscriptionCard(
     subscription: Subscription,
     today: LocalDate,
     rateTable: ExchangeRateTable,
+    spendSummary: SubscriptionSpendSummary?,
     onClick: () -> Unit,
     onMarkRenewed: () -> Unit,
     onMarkCancelled: () -> Unit,
@@ -361,6 +429,20 @@ private fun UrgentSubscriptionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (spendSummary != null && spendSummary.count > 0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = strings.urgentHistoricalSpendLine(
+                            spendSummary.count,
+                            formatCents2(spendSummary.totalCnyCents)
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = TABULAR_NUMS
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Surface(
@@ -423,6 +505,293 @@ private fun UrgentSubscriptionCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PendingConfirmUrgentCard(
+    subscription: Subscription,
+    rateTable: ExchangeRateTable,
+    spendSummary: SubscriptionSpendSummary?,
+    onClick: () -> Unit,
+    onConfirmCharged: () -> Unit,
+    onNotChargedCancelled: () -> Unit,
+    onSnooze: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val accentColor = MaterialTheme.colorScheme.primary
+    val borderColor = accentColor.copy(alpha = 0.45f)
+    val now = Instant.now()
+    val snoozed = DueWindowEvaluator.isSnoozed(subscription, now)
+    val anchorDay = if (subscription.cycleType == CycleType.CUSTOM_DAYS) {
+        subscription.nextDueDate.dayOfMonth
+    } else {
+        subscription.anchorDay
+    }
+    val coveredDueDate = subscription.pendingConfirmDueDate
+        ?: BillingDateCalculator.previousDueDate(
+            currentDueDate = subscription.nextDueDate,
+            anchorDay = anchorDay,
+            cycleType = subscription.cycleType,
+            customCycleDays = subscription.customCycleDays
+        )
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(0.75.dp, borderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(accentColor)
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    CategoryIconBadge(
+                        category = subscription.category,
+                        tint = accentColor,
+                        containerColor = accentColor.copy(alpha = 0.12f)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = subscription.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = strings.pendingConfirmBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = strings.autoRenewBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (snoozed && subscription.snoozedUntil != null) {
+                                val snoozeTimeStr = subscription.snoozedUntil
+                                    .atZone(ZoneId.systemDefault())
+                                    .format(TIME_FMT)
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = strings.snoozedUntilBadge(snoozeTimeStr),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = TABULAR_NUMS
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        val originalPrice = CurrencyCatalog.formatOriginalPrice(
+                            priceCents = subscription.priceCents,
+                            currencyCode = subscription.currency
+                        )
+                        val approxCny = rateTable.formatApproxCny(
+                            priceCents = subscription.priceCents,
+                            currencyCode = subscription.currency
+                        )
+                        Text(
+                            text = originalPrice,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFeatureSettings = TABULAR_NUMS
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                        if (approxCny != null) {
+                            Text(
+                                text = approxCny,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = TABULAR_NUMS
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "${strings.urgentCoveredDueDatePrefix} · ${coveredDueDate.format(DATE_FMT)}" +
+                        if (subscription.payMethod.isNotBlank()) " · ${subscription.payMethod}" else "",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = TABULAR_NUMS
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (spendSummary != null && spendSummary.count > 0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = strings.urgentHistoricalSpendLine(
+                            spendSummary.count,
+                            formatCents2(spendSummary.totalCnyCents)
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = TABULAR_NUMS
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = strings.cancelPathTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = subscription.cancelPath.ifBlank { strings.cancelPathEmpty },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (subscription.cancelPath.isBlank()) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = onSnooze,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    ) {
+                        Text(strings.snoozeBtn, maxLines = 1)
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    ) {
+                        OutlinedButton(
+                            onClick = onNotChargedCancelled,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(strings.actuallyCancelledBtn, maxLines = 1)
+                        }
+                        FilledTonalButton(
+                            onClick = onConfirmCharged,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text(strings.confirmChargedBtn, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingConfirmOnlyFooter(count: Int) {
+    val strings = LocalAppStrings.current
+    Surface(
+        tonalElevation = 0.dp,
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column {
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.urgentFooterPendingConfirmOnlyTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = strings.urgentFooterPendingConfirmCount(count),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFeatureSettings = TABULAR_NUMS
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }
