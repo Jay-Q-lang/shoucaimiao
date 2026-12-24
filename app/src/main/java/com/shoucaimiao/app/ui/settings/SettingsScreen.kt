@@ -62,12 +62,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.shoucaimiao.app.BuildConfig
 import com.shoucaimiao.app.R
+import com.shoucaimiao.app.data.backup.BackupImportBundle
 import com.shoucaimiao.app.data.backup.BackupManager
 import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.model.AndroidOemResolver
 import com.shoucaimiao.app.domain.model.AppLanguage
-import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.ui.MainUiState
 import com.shoucaimiao.app.ui.vault.VaultUiState
 import com.shoucaimiao.app.ui.vault.VaultViewModel
@@ -100,7 +100,8 @@ fun SettingsScreen(
     onSetAppLanguage: (AppLanguage) -> Unit,
     onSetVaultGraceTimeout: (Int) -> Unit,
     onRefreshExchangeRates: () -> Unit,
-    onImportSubscriptions: (List<Subscription>, Boolean) -> Unit,
+    onBuildJsonBackup: suspend () -> String,
+    onImportBackupBundle: (BackupImportBundle, Boolean) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -116,7 +117,7 @@ fun SettingsScreen(
     }
 
     var showTimePicker by remember { mutableStateOf(false) }
-    var pendingImportedList by remember { mutableStateOf<List<Subscription>?>(null) }
+    var pendingImportedBundle by remember { mutableStateOf<BackupImportBundle?>(null) }
 
     var showScmExportPassDialog by remember { mutableStateOf(false) }
     var pendingScmExportPassphrase by remember { mutableStateOf<String?>(null) }
@@ -147,7 +148,7 @@ fun SettingsScreen(
             scope.launch {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val json = BackupManager.exportToJson(uiState.allSubscriptions)
+                        val json = onBuildJsonBackup()
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             out.write(json.toByteArray(Charsets.UTF_8))
                         } ?: error("Output stream unavailable")
@@ -176,14 +177,14 @@ fun SettingsScreen(
                         val text = context.contentResolver.openInputStream(uri)?.use { input ->
                             input.bufferedReader(Charsets.UTF_8).readText()
                         } ?: error("Input stream unavailable")
-                        BackupManager.importFromJson(text).getOrThrow()
+                        BackupManager.importBundleFromJson(text).getOrThrow()
                     }
                 }
-                parsed.onSuccess { list ->
-                    if (list.isEmpty()) {
+                parsed.onSuccess { bundle ->
+                    if (bundle.subscriptions.isEmpty() && bundle.payments.isEmpty()) {
                         onShowMessage(strings.toastImportEmpty)
                     } else {
-                        pendingImportedList = list
+                        pendingImportedBundle = bundle
                     }
                 }.onFailure { e ->
                     onShowMessage(strings.toastImportFailed(e.message ?: "Invalid JSON"))
@@ -759,29 +760,29 @@ fun SettingsScreen(
         )
     }
 
-    if (pendingImportedList != null) {
-        val list = pendingImportedList!!
+    if (pendingImportedBundle != null) {
+        val bundle = pendingImportedBundle!!
         AlertDialog(
-            onDismissRequest = { pendingImportedList = null },
-            title = { Text(strings.settingsImportDialogTitle(list.size)) },
+            onDismissRequest = { pendingImportedBundle = null },
+            title = { Text(strings.settingsImportDialogTitle(bundle.subscriptions.size)) },
             text = { Text(strings.settingsImportDialogBody) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingImportedList = null
-                        onImportSubscriptions(list, false)
+                        pendingImportedBundle = null
+                        onImportBackupBundle(bundle, false)
                     }
                 ) { Text(strings.settingsImportMergeBtn) }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { pendingImportedList = null }) {
+                    TextButton(onClick = { pendingImportedBundle = null }) {
                         Text(strings.cancel)
                     }
                     TextButton(
                         onClick = {
-                            pendingImportedList = null
-                            onImportSubscriptions(list, true)
+                            pendingImportedBundle = null
+                            onImportBackupBundle(bundle, true)
                         }
                     ) {
                         Text(strings.settingsImportOverwriteBtn, color = MaterialTheme.colorScheme.error)

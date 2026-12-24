@@ -467,7 +467,8 @@ fun ShoucaimiaoNavApp(
                     onSetAppLanguage = viewModel::setAppLanguage,
                     onSetVaultGraceTimeout = viewModel::setVaultGraceTimeoutSeconds,
                     onRefreshExchangeRates = viewModel::refreshExchangeRatesNow,
-                    onImportSubscriptions = viewModel::replaceOrMergeImportedSubscriptions,
+                    onBuildJsonBackup = viewModel::exportJsonBackupString,
+                    onImportBackupBundle = viewModel::replaceOrMergeImportedBackup,
                     onShowMessage = viewModel::showMessage
                 )
             }

@@ -10,6 +10,8 @@ import com.shoucaimiao.app.domain.model.MemoAttachmentMeta
 import com.shoucaimiao.app.domain.model.MemoCategory
 import com.shoucaimiao.app.domain.model.MemoPublicZone
 import com.shoucaimiao.app.domain.model.MemoSecretZone
+import com.shoucaimiao.app.domain.model.PaymentRecord
+import com.shoucaimiao.app.domain.model.PaymentRecordSource
 import com.shoucaimiao.app.domain.model.SecretField
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionSource
@@ -19,6 +21,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -27,9 +30,17 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.math.BigDecimal
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.GeneralSecurityException
 import java.time.Instant
 import java.time.LocalDate
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class VaultBlobAndScmBackupTest {
 
@@ -263,5 +274,182 @@ class VaultBlobAndScmBackupTest {
         val stagedAtt1 = stagedOk.memos[0].memo.attachments[0].id
         assertNotEquals("blob-id-1", stagedAtt1)
         assertArrayEquals(blob1, blobStore.readDecryptedBytes(stagedAtt1, dek))
+    }
+
+    @Test
+    fun `ScmBackupManager v2 round-trips payments and pendingConfirmDueDate and keeps v1 archives compatible`() {
+        val t1 = Instant.ofEpochMilli(1_760_000_000_000L)
+        val sub1 = Subscription(
+            id = 202L,
+            name = "ChatGPT Plus",
+            category = "AI服务",
+            priceCents = 2000L,
+            currency = "USD",
+            cycleType = CycleType.MONTHLY,
+            startDate = LocalDate.of(2026, 1, 10),
+            nextDueDate = LocalDate.of(2027, 1, 10),
+            anchorDay = 10,
+            autoRenew = true,
+            pendingConfirm = true,
+            pendingConfirmDueDate = LocalDate.of(2026, 12, 10),
+            createdAt = t1,
+            updatedAt = t1
+        )
+        val payments = listOf(
+            PaymentRecord(
+                id = 1L,
+                subscriptionId = 202L,
+                subscriptionName = "ChatGPT Plus",
+                category = "AI服务",
+                currency = "USD",
+                paidAmountCents = 2000L,
+                exchangeRateToCny = BigDecimal("7.245000"),
+                paidCnyCents = 14490L,
+                billingDueDate = LocalDate.of(2026, 12, 10),
+                paidDate = LocalDate.of(2026, 12, 10),
+                source = PaymentRecordSource.AUTO_CONFIRM,
+                note = "十二月自动扣费",
+                createdAt = t1,
+                updatedAt = t1
+            ),
+            PaymentRecord(
+                id = 2L,
+                subscriptionId = null,
+                subscriptionName = "已停用音乐会员",
+                category = "影视娱乐",
+                currency = "CNY",
+                paidAmountCents = 1500L,
+                exchangeRateToCny = BigDecimal("1.000000"),
+                paidCnyCents = 1500L,
+                billingDueDate = null,
+                paidDate = LocalDate.of(2026, 10, 5),
+                source = PaymentRecordSource.MANUAL_ENTRY,
+                note = "历史补记",
+                createdAt = t1,
+                updatedAt = t1
+            )
+        )
+
+        val passphrase = "Scm-V2-Password-123".toCharArray()
+        val outV2 = ByteArrayOutputStream()
+        ScmBackupManager.exportScm(
+            output = outV2,
+            passphrase = passphrase,
+            subscriptions = listOf(sub1),
+            memos = emptyList(),
+            blobReader = { error("no blobs expected") },
+            appVersion = "0.1.5",
+            exportedAt = t1,
+            iterations = 12_000,
+            chunkSize = 4_096,
+            paymentRecords = payments
+        )
+        val scmV2Bytes = outV2.toByteArray()
+
+        val summaryV2 = ScmBackupManager.verifyAndSummarizeScm(
+            input = ByteArrayInputStream(scmV2Bytes),
+            passphrase = passphrase
+        ).getOrThrow()
+        assertEquals(2, summaryV2.manifest.schemaVersion)
+        assertEquals(2, summaryV2.manifest.paymentCount)
+        assertEquals(2, summaryV2.paymentCount)
+        assertEquals(1, summaryV2.subscriptionCount)
+
+        val blobStore = VaultBlobStore(tempFolder.newFolder("v2_files"), tempFolder.newFolder("v2_cache"))
+        val dek = VaultCryptoEngine.generateDek()
+        val stagedV2 = ScmBackupManager.stageImportIntoBlobStore(
+            input = ByteArrayInputStream(scmV2Bytes),
+            passphrase = passphrase,
+            blobStore = blobStore,
+            dek = dek
+        ).getOrThrow()
+
+        assertTrue(stagedV2.hasPaymentsEntry)
+        assertEquals(LocalDate.of(2026, 12, 10), stagedV2.subscriptions[0].subscription.pendingConfirmDueDate)
+        assertEquals(2, stagedV2.payments.size)
+        assertEquals(stagedV2.subscriptions[0].exportKey, stagedV2.payments[0].subscriptionExportKey)
+        assertEquals(BigDecimal("7.245000"), stagedV2.payments[0].record.exchangeRateToCny)
+        assertEquals(14490L, stagedV2.payments[0].record.paidCnyCents)
+        assertEquals(PaymentRecordSource.AUTO_CONFIRM, stagedV2.payments[0].record.source)
+        assertEquals("十二月自动扣费", stagedV2.payments[0].record.note)
+        assertNull(stagedV2.payments[1].subscriptionExportKey)
+        assertEquals("历史补记", stagedV2.payments[1].record.note)
+
+        // Legacy v1 .scm archive (no payments.json entry, manifest schemaVersion=1 without paymentCount)
+        val legacyV1Bytes = buildLegacyV1ScmArchive(passphrase = passphrase, iterations = 12_000, chunkSize = 4_096)
+        val summaryV1 = ScmBackupManager.verifyAndSummarizeScm(
+            input = ByteArrayInputStream(legacyV1Bytes),
+            passphrase = passphrase
+        ).getOrThrow()
+        assertEquals(1, summaryV1.manifest.schemaVersion)
+        assertEquals(0, summaryV1.paymentCount)
+        assertEquals(1, summaryV1.subscriptionCount)
+
+        val stagedV1 = ScmBackupManager.stageImportIntoBlobStore(
+            input = ByteArrayInputStream(legacyV1Bytes),
+            passphrase = passphrase,
+            blobStore = blobStore,
+            dek = dek
+        ).getOrThrow()
+        assertFalse(stagedV1.hasPaymentsEntry)
+        assertTrue(stagedV1.payments.isEmpty())
+        assertEquals(1, stagedV1.subscriptions.size)
+        assertEquals("Legacy V1 Sub", stagedV1.subscriptions[0].subscription.name)
+        assertNull(stagedV1.subscriptions[0].subscription.pendingConfirmDueDate)
+    }
+
+    private fun buildLegacyV1ScmArchive(
+        passphrase: CharArray,
+        iterations: Int,
+        chunkSize: Int
+    ): ByteArray {
+        val zipOut = ByteArrayOutputStream()
+        ZipOutputStream(zipOut).use { zos ->
+            val manifest = """{"schemaVersion":1,"appName":"PennyCat","appVersion":"0.1.4","exportedAt":"2026-12-13T10:00:00Z","subscriptionCount":1,"memoCount":0,"blobCount":0}"""
+            val subs = """[{"exportKey":1,"name":"Legacy V1 Sub","category":"云存储","priceCents":600,"currency":"CNY","cycleType":"MONTHLY","nextDueDate":"2027-01-01","anchorDay":1,"autoRenew":true,"isTrial":false,"status":"ACTIVE","pendingConfirm":false,"source":"MANUAL","createdAtEpochMs":1760000000000,"updatedAtEpochMs":1760000000000}]"""
+            val memos = "[]"
+            listOf("manifest.json" to manifest, "subscriptions.json" to subs, "memos.json" to memos).forEach { (name, body) ->
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(body.encodeToByteArray())
+                zos.closeEntry()
+            }
+        }
+        val plainZip = zipOut.toByteArray()
+        assertTrue("Legacy fixture must fit in one chunk", plainZip.size <= chunkSize)
+
+        val salt = VaultCryptoEngine.randomBytes(16)
+        val baseIv = VaultCryptoEngine.randomBytes(12)
+        val key = VaultCryptoEngine.deriveKeyPbkdf2(passphrase, salt, iterations)
+        val header = ByteBuffer.allocate(45).order(ByteOrder.BIG_ENDIAN).apply {
+            put(byteArrayOf('S'.code.toByte(), 'C'.code.toByte(), 'M'.code.toByte(), '1'.code.toByte()))
+            put(0x01)
+            put(salt)
+            putInt(iterations)
+            putInt(chunkSize)
+            put(baseIv)
+            putInt(0)
+        }.array()
+        val aad = ByteBuffer.allocate(50).order(ByteOrder.BIG_ENDIAN).apply {
+            put(header)
+            putInt(0)
+            put(1.toByte())
+        }.array()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, baseIv))
+        cipher.updateAAD(aad)
+        val cipherBytes = cipher.doFinal(plainZip)
+        key.fill(0)
+
+        return ByteArrayOutputStream().apply {
+            write(header)
+            write(
+                ByteBuffer.allocate(9).order(ByteOrder.BIG_ENDIAN).apply {
+                    putInt(0)
+                    put(1.toByte())
+                    putInt(cipherBytes.size)
+                }.array()
+            )
+            write(cipherBytes)
+        }.toByteArray()
     }
 }

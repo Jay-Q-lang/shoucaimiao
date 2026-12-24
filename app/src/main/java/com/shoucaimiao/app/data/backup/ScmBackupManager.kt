@@ -2,10 +2,13 @@ package com.shoucaimiao.app.data.backup
 
 import com.shoucaimiao.app.data.vault.VaultBlobStore
 import com.shoucaimiao.app.data.vault.crypto.VaultCryptoEngine
+import com.shoucaimiao.app.domain.model.CurrencyCatalog
 import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.MemoAttachmentMeta
 import com.shoucaimiao.app.domain.model.MemoPublicZone
 import com.shoucaimiao.app.domain.model.MemoSecretZone
+import com.shoucaimiao.app.domain.model.PaymentRecord
+import com.shoucaimiao.app.domain.model.PaymentRecordSource
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionSource
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
@@ -18,6 +21,8 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.GeneralSecurityException
@@ -33,13 +38,14 @@ import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 data class ScmManifestDto(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val appName: String = "PennyCat",
     val appVersion: String,
     val exportedAt: String,
     val subscriptionCount: Int,
     val memoCount: Int,
-    val blobCount: Int
+    val blobCount: Int,
+    val paymentCount: Int = 0
 )
 
 @Serializable
@@ -62,7 +68,25 @@ data class ScmSubscriptionExportDto(
     val note: String = "",
     val status: SubscriptionStatus = SubscriptionStatus.ACTIVE,
     val pendingConfirm: Boolean = false,
+    val pendingConfirmDueDate: String? = null,
     val source: SubscriptionSource = SubscriptionSource.MANUAL,
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long
+)
+
+@Serializable
+data class ScmPaymentExportDto(
+    val subscriptionExportKey: Int? = null,
+    val subscriptionName: String,
+    val category: String = "其他",
+    val currency: String = "CNY",
+    val paidAmountCents: Long,
+    val exchangeRateToCny: String = "1.000000",
+    val paidCnyCents: Long,
+    val billingDueDate: String? = null,
+    val paidDate: String,
+    val source: PaymentRecordSource = PaymentRecordSource.MANUAL_RENEW,
+    val note: String = "",
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long
 )
@@ -83,6 +107,11 @@ data class ImportedSubscriptionRecord(
     val subscription: Subscription
 )
 
+data class ImportedPaymentRecord(
+    val subscriptionExportKey: Int?,
+    val record: PaymentRecord
+)
+
 data class ImportedMemoRecord(
     val linkedSubscriptionExportKey: Int?,
     val memo: VaultMemo
@@ -92,18 +121,22 @@ data class ScmImportBundle(
     val manifest: ScmManifestDto,
     val subscriptions: List<ImportedSubscriptionRecord>,
     val memos: List<ImportedMemoRecord>,
-    val blobs: Map<String, ByteArray>
+    val blobs: Map<String, ByteArray>,
+    val payments: List<ImportedPaymentRecord> = emptyList(),
+    val hasPaymentsEntry: Boolean = false
 )
 
 data class ScmArchiveSummary(
     val manifest: ScmManifestDto,
     val subscriptionCount: Int,
     val memoCount: Int,
-    val blobCount: Int
+    val blobCount: Int,
+    val paymentCount: Int = 0
 )
 
 object ScmBackupManager {
 
+    private val CNY_RATE = BigDecimal("1.000000")
     private val MAGIC = byteArrayOf('S'.code.toByte(), 'C'.code.toByte(), 'M'.code.toByte(), '1'.code.toByte())
     private const val FORMAT_VERSION_1: Byte = 0x01
     private const val HEADER_BYTES = 45
@@ -117,6 +150,7 @@ object ScmBackupManager {
 
     private const val ENTRY_MANIFEST = "manifest.json"
     private const val ENTRY_SUBSCRIPTIONS = "subscriptions.json"
+    private const val ENTRY_PAYMENTS = "payments.json"
     private const val ENTRY_MEMOS = "memos.json"
     private const val ENTRY_BLOBS_PREFIX = "blobs/"
 
@@ -134,7 +168,8 @@ object ScmBackupManager {
         appVersion: String,
         exportedAt: Instant = Instant.now(),
         iterations: Int = VaultCryptoEngine.DEFAULT_PBKDF2_ITERATIONS,
-        chunkSize: Int = DEFAULT_CHUNK_SIZE
+        chunkSize: Int = DEFAULT_CHUNK_SIZE,
+        paymentRecords: List<PaymentRecord> = emptyList()
     ) {
         require(passphrase.isNotEmpty()) { "Backup passphrase cannot be empty" }
         require(chunkSize in MIN_CHUNK_SIZE..MAX_CHUNK_SIZE) { "Invalid chunkSize: $chunkSize" }
@@ -168,13 +203,20 @@ object ScmBackupManager {
             )
         }
 
+        val paymentDtos = paymentRecords.map { record ->
+            record.toExportDto(
+                subscriptionExportKey = record.subscriptionId?.let { subIdToExportKey[it] }
+            )
+        }
+
         val manifest = ScmManifestDto(
-            schemaVersion = 1,
+            schemaVersion = 2,
             appVersion = appVersion,
             exportedAt = exportedAt.toString(),
             subscriptionCount = subDtos.size,
             memoCount = memoDtos.size,
-            blobCount = uniqueBlobIds.size
+            blobCount = uniqueBlobIds.size,
+            paymentCount = paymentDtos.size
         )
 
         val header = ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.BIG_ENDIAN).apply {
@@ -199,6 +241,7 @@ object ScmBackupManager {
             ZipOutputStream(aeadOut).use { zos ->
                 writeUtf8Entry(zos, ENTRY_MANIFEST, jsonFormat.encodeToString(manifest))
                 writeUtf8Entry(zos, ENTRY_SUBSCRIPTIONS, jsonFormat.encodeToString(subDtos))
+                writeUtf8Entry(zos, ENTRY_PAYMENTS, jsonFormat.encodeToString(paymentDtos))
                 writeUtf8Entry(zos, ENTRY_MEMOS, jsonFormat.encodeToString(memoDtos))
 
                 for (blobId in uniqueBlobIds) {
@@ -261,6 +304,8 @@ object ScmBackupManager {
 
                 var manifest: ScmManifestDto? = null
                 var subs: List<ImportedSubscriptionRecord>? = null
+                var payments: List<ImportedPaymentRecord>? = null
+                var hasPaymentsEntry = false
                 var memos: List<ImportedMemoRecord>? = null
                 val blobs = LinkedHashMap<String, ByteArray>()
 
@@ -280,6 +325,18 @@ object ScmBackupManager {
                                 ImportedSubscriptionRecord(
                                     exportKey = dto.exportKey,
                                     subscription = dto.toDomain()
+                                )
+                            }
+                        }
+
+                        entry.name == ENTRY_PAYMENTS -> {
+                            hasPaymentsEntry = true
+                            val text = readBoundedBytes(zis, 16L * 1_048_576L).decodeToString()
+                            val dtos = jsonFormat.decodeFromString<List<ScmPaymentExportDto>>(text)
+                            payments = dtos.map { dto ->
+                                ImportedPaymentRecord(
+                                    subscriptionExportKey = dto.subscriptionExportKey,
+                                    record = dto.toDomain()
                                 )
                             }
                         }
@@ -332,12 +389,15 @@ object ScmBackupManager {
 
                 val resolvedManifest = manifest ?: throw GeneralSecurityException("Missing manifest.json in .scm")
                 val resolvedSubs = subs ?: emptyList()
+                val resolvedPayments = payments ?: emptyList()
                 val resolvedMemos = memos ?: emptyList()
                 ScmImportBundle(
                     manifest = resolvedManifest,
                     subscriptions = resolvedSubs,
                     memos = resolvedMemos,
-                    blobs = blobs
+                    blobs = blobs,
+                    payments = resolvedPayments,
+                    hasPaymentsEntry = hasPaymentsEntry
                 )
             } finally {
                 derivedKey.fill(0)
@@ -365,7 +425,8 @@ object ScmBackupManager {
                 manifest = bundle.manifest,
                 subscriptionCount = bundle.subscriptions.size,
                 memoCount = bundle.memos.size,
-                blobCount = streamedBlobCount
+                blobCount = streamedBlobCount,
+                paymentCount = bundle.payments.size
             )
         }
     }
@@ -664,15 +725,42 @@ object ScmBackupManager {
         note = note,
         status = status,
         pendingConfirm = pendingConfirm,
+        pendingConfirmDueDate = pendingConfirmDueDate?.toString(),
         source = source,
         createdAtEpochMs = createdAt.toEpochMilli(),
         updatedAtEpochMs = updatedAt.toEpochMilli()
     )
 
+    private fun PaymentRecord.toExportDto(subscriptionExportKey: Int?): ScmPaymentExportDto {
+        val normCurrency = CurrencyCatalog.normalizeCode(currency)
+        val normRate = if (normCurrency == "CNY") {
+            CNY_RATE
+        } else {
+            val safeRate = if (exchangeRateToCny > BigDecimal.ZERO) exchangeRateToCny else BigDecimal.ONE
+            safeRate.setScale(6, RoundingMode.HALF_UP)
+        }
+        return ScmPaymentExportDto(
+            subscriptionExportKey = subscriptionExportKey,
+            subscriptionName = subscriptionName,
+            category = category,
+            currency = normCurrency,
+            paidAmountCents = paidAmountCents,
+            exchangeRateToCny = normRate.toPlainString(),
+            paidCnyCents = paidCnyCents,
+            billingDueDate = billingDueDate?.toString(),
+            paidDate = paidDate.toString(),
+            source = source,
+            note = note,
+            createdAtEpochMs = createdAt.toEpochMilli(),
+            updatedAtEpochMs = updatedAt.toEpochMilli()
+        )
+    }
+
     private fun ScmSubscriptionExportDto.toDomain(): Subscription {
         val parsedStart = startDate?.takeIf { it.isNotBlank() }?.let(LocalDate::parse)
         val parsedDue = LocalDate.parse(nextDueDate)
         val parsedTrial = trialEndDate?.takeIf { it.isNotBlank() }?.let(LocalDate::parse)
+        val parsedPendingConfirmDue = pendingConfirmDueDate?.takeIf { it.isNotBlank() }?.let(LocalDate::parse)
         val safeName = name.trim().ifEmpty { throw IllegalArgumentException("Empty subscription name") }
         return Subscription(
             id = 0L,
@@ -693,8 +781,38 @@ object ScmBackupManager {
             note = note,
             status = status,
             pendingConfirm = pendingConfirm,
+            pendingConfirmDueDate = parsedPendingConfirmDue,
             snoozedUntil = null,
             source = source,
+            createdAt = Instant.ofEpochMilli(createdAtEpochMs),
+            updatedAt = Instant.ofEpochMilli(updatedAtEpochMs)
+        )
+    }
+
+    private fun ScmPaymentExportDto.toDomain(): PaymentRecord {
+        val safeName = subscriptionName.trim().ifEmpty { throw IllegalArgumentException("Empty payment subscription name") }
+        val normCurrency = CurrencyCatalog.normalizeCode(currency)
+        val parsedRate = if (normCurrency == "CNY") {
+            CNY_RATE
+        } else {
+            exchangeRateToCny.trim().toBigDecimalOrNull()
+                ?.takeIf { it > BigDecimal.ZERO }
+                ?.setScale(6, RoundingMode.HALF_UP)
+                ?: CNY_RATE
+        }
+        return PaymentRecord(
+            id = 0L,
+            subscriptionId = null,
+            subscriptionName = safeName,
+            category = Subscription.normalizeCategory(category),
+            currency = normCurrency,
+            paidAmountCents = paidAmountCents.coerceAtLeast(0L),
+            exchangeRateToCny = parsedRate,
+            paidCnyCents = paidCnyCents.coerceAtLeast(0L),
+            billingDueDate = billingDueDate?.takeIf { it.isNotBlank() }?.let(LocalDate::parse),
+            paidDate = LocalDate.parse(paidDate),
+            source = source,
+            note = note,
             createdAt = Instant.ofEpochMilli(createdAtEpochMs),
             updatedAt = Instant.ofEpochMilli(updatedAtEpochMs)
         )

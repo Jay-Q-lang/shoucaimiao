@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.shoucaimiao.app.AppContainer
+import com.shoucaimiao.app.data.backup.BackupImportBundle
+import com.shoucaimiao.app.data.backup.BackupManager
 import com.shoucaimiao.app.data.preferences.AppSettings
 import com.shoucaimiao.app.data.preferences.ThemeMode
 import com.shoucaimiao.app.data.preferences.ThemePalette
@@ -11,6 +13,7 @@ import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
 import com.shoucaimiao.app.domain.logic.StatsCalculator
 import com.shoucaimiao.app.domain.logic.SubscriptionStats
 import com.shoucaimiao.app.domain.model.AppLanguage
+import com.shoucaimiao.app.domain.model.PaymentRecord
 import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
 import com.shoucaimiao.app.notification.NotificationChannelHelper
@@ -278,27 +281,81 @@ class MainViewModel(
         }
     }
 
+    suspend fun exportJsonBackupString(): String {
+        val subs = container.repository.getAllOnce()
+        val payments = container.paymentRepository.getAllOnce()
+        return BackupManager.exportToJson(subs, payments)
+    }
+
+    fun replaceOrMergeImportedBackup(
+        bundle: BackupImportBundle,
+        overwriteAll: Boolean
+    ) {
+        viewModelScope.launch {
+            val normalizedSubs = bundle.subscriptions.map { (_, sub) ->
+                sub.copy(
+                    id = 0L,
+                    category = Subscription.normalizeCategory(sub.category)
+                )
+            }
+            val exportKeyToNewSubId = LinkedHashMap<Int, Long>()
+            if (overwriteAll) {
+                val insertedIds = container.repository.replaceAllAndReturnIds(normalizedSubs)
+                bundle.subscriptions.forEachIndexed { idx, (exportKey, _) ->
+                    insertedIds.getOrNull(idx)?.let { newId ->
+                        exportKeyToNewSubId[exportKey] = newId
+                    }
+                }
+                if (bundle.hasPaymentsSection) {
+                    val remappedPayments = bundle.payments.map { imp ->
+                        imp.record.copy(
+                            id = 0L,
+                            subscriptionId = imp.subscriptionExportKey?.let { exportKeyToNewSubId[it] },
+                            category = Subscription.normalizeCategory(imp.record.category)
+                        )
+                    }
+                    container.paymentRepository.replaceAll(remappedPayments)
+                }
+            } else {
+                bundle.subscriptions.forEachIndexed { idx, (exportKey, _) ->
+                    val insertedId = container.repository.upsert(normalizedSubs[idx])
+                    exportKeyToNewSubId[exportKey] = insertedId
+                }
+                if (bundle.payments.isNotEmpty()) {
+                    val seenKeys = container.paymentRepository.getAllOnce()
+                        .mapTo(HashSet()) { BackupManager.dedupKeyFor(it) }
+                    val newPayments = ArrayList<PaymentRecord>()
+                    for (imp in bundle.payments) {
+                        val candidate = imp.record.copy(
+                            id = 0L,
+                            subscriptionId = imp.subscriptionExportKey?.let { exportKeyToNewSubId[it] },
+                            category = Subscription.normalizeCategory(imp.record.category)
+                        )
+                        if (seenKeys.add(BackupManager.dedupKeyFor(candidate))) {
+                            newPayments.add(candidate)
+                        }
+                    }
+                    if (newPayments.isNotEmpty()) {
+                        container.paymentRepository.insertAll(newPayments)
+                    }
+                }
+            }
+            container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
+            _toastMessage.value = currentStrings().toastImported(normalizedSubs.size)
+        }
+    }
+
     fun replaceOrMergeImportedSubscriptions(
         imported: List<Subscription>,
         overwriteAll: Boolean
     ) {
-        viewModelScope.launch {
-            val normalizedImported = imported.map {
-                it.copy(
-                    id = 0L,
-                    category = Subscription.normalizeCategory(it.category)
-                )
-            }
-            if (overwriteAll) {
-                container.repository.replaceAll(normalizedImported)
-            } else {
-                for (item in normalizedImported) {
-                    container.repository.upsert(item)
-                }
-            }
-            container.reminderCoordinator.reconcileSyncAndSchedule(forceAlert = false)
-            _toastMessage.value = currentStrings().toastImported(normalizedImported.size)
-        }
+        val bundle = BackupImportBundle(
+            schemaVersion = 2,
+            hasPaymentsSection = false,
+            subscriptions = imported.mapIndexed { idx, sub -> (idx + 1) to sub },
+            payments = emptyList()
+        )
+        replaceOrMergeImportedBackup(bundle, overwriteAll)
     }
 
     companion object {

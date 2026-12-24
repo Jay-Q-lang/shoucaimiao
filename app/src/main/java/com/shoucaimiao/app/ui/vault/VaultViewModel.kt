@@ -15,6 +15,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.shoucaimiao.app.AppContainer
 import com.shoucaimiao.app.BuildConfig
+import com.shoucaimiao.app.data.backup.BackupManager
 import com.shoucaimiao.app.data.backup.ScmArchiveSummary
 import com.shoucaimiao.app.data.backup.ScmBackupManager
 import com.shoucaimiao.app.data.vault.AttachmentTooLargeException
@@ -28,6 +29,8 @@ import com.shoucaimiao.app.domain.model.MemoAttachmentMeta
 import com.shoucaimiao.app.domain.model.MemoCategory
 import com.shoucaimiao.app.domain.model.MemoPublicZone
 import com.shoucaimiao.app.domain.model.MemoSecretZone
+import com.shoucaimiao.app.domain.model.PaymentRecord
+import com.shoucaimiao.app.domain.model.Subscription
 import com.shoucaimiao.app.domain.model.VaultMemo
 import com.shoucaimiao.app.domain.model.VaultMemoDraft
 import com.shoucaimiao.app.domain.model.VaultSortOrder
@@ -945,6 +948,7 @@ class VaultViewModel(
             try {
                 withContext(Dispatchers.IO) {
                     val subs = container.repository.getAllOnce()
+                    val payments = container.paymentRepository.getAllOnce()
                     val memos = container.vaultSessionManager.withDek { dek ->
                         container.vaultRepository.getAllDecryptedOnce(dek)
                     }
@@ -958,7 +962,8 @@ class VaultViewModel(
                                 blobReader = { attId ->
                                     container.vaultBlobStore.readDecryptedBytes(attId, dek)
                                 },
-                                appVersion = BuildConfig.VERSION_NAME
+                                appVersion = BuildConfig.VERSION_NAME,
+                                paymentRecords = payments
                             )
                         }
                     } ?: throw IllegalStateException("Unable to open output stream")
@@ -1078,6 +1083,18 @@ class VaultViewModel(
                                         exportKeyToNewSubId[rec.exportKey] = newId
                                     }
                                 }
+                                if (stagedBundle.hasPaymentsEntry) {
+                                    val remappedPayments = stagedBundle.payments.map { imp ->
+                                        imp.record.copy(
+                                            id = 0L,
+                                            subscriptionId = imp.subscriptionExportKey?.let {
+                                                exportKeyToNewSubId[it]
+                                            },
+                                            category = Subscription.normalizeCategory(imp.record.category)
+                                        )
+                                    }
+                                    container.paymentRepository.replaceAll(remappedPayments)
+                                }
                                 val memosToReplace = stagedBundle.memos.map { memoRec ->
                                     memoRec.memo.copy(
                                         id = 0L,
@@ -1093,6 +1110,26 @@ class VaultViewModel(
                                 for (subRec in stagedBundle.subscriptions) {
                                     val insertedId = container.repository.upsert(subRec.subscription.copy(id = 0L))
                                     exportKeyToNewSubId[subRec.exportKey] = insertedId
+                                }
+                                if (stagedBundle.hasPaymentsEntry && stagedBundle.payments.isNotEmpty()) {
+                                    val seenKeys = container.paymentRepository.getAllOnce()
+                                        .mapTo(HashSet()) { BackupManager.dedupKeyFor(it) }
+                                    val newPayments = ArrayList<PaymentRecord>()
+                                    for (imp in stagedBundle.payments) {
+                                        val candidate = imp.record.copy(
+                                            id = 0L,
+                                            subscriptionId = imp.subscriptionExportKey?.let {
+                                                exportKeyToNewSubId[it]
+                                            },
+                                            category = Subscription.normalizeCategory(imp.record.category)
+                                        )
+                                        if (seenKeys.add(BackupManager.dedupKeyFor(candidate))) {
+                                            newPayments.add(candidate)
+                                        }
+                                    }
+                                    if (newPayments.isNotEmpty()) {
+                                        container.paymentRepository.insertAll(newPayments)
+                                    }
                                 }
                                 for (memoRec in stagedBundle.memos) {
                                     val remappedSubId = memoRec.linkedSubscriptionExportKey?.let {
