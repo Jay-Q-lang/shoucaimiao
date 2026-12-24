@@ -2,6 +2,24 @@
 
 本文件记录「守财喵 / PennyCat」每个版本的主要变更，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范。
 
+## [0.1.5] - 2026-12-24
+### 新增与升级（Added & Changed）
+- **真实扣款历史流水与无打扰一键记账**：
+  - 新增 `PaymentRecord` 领域模型与 `PaymentRecordFactory`：在首页、紧急报告页或通知栏点击「已续费」，或在自动续费过期顺延后点击「已扣款记账 / 已核对扣款」时，自动按当期金额与实时/缓存汇率锁定 6 位小数汇率快照并记入独立实付流水；0 元免费试用自动跳过不记脏账单，「未扣/已取消」绝不误记账。
+  - `ReminderCoordinator` 内置协程 `Mutex` 串行化与按 `(subscriptionId, billingDueDate)` 幂等防重入账，彻底避免极速连点或并发广播产生重复账单；`payment_records` 采用 `subscriptionId` 软关联而不级联删除，确保订阅改名、涨价、换币种或删除后历史流水依然完整独立。
+- **统计页 Style B 双视角切换与流水编辑抽屉**：
+  - 底部保持 5 栏导航不变，在统计页顶部新增极简分段胶囊 `[ 预算概览 | 实付账单 ]`（`[ Forecast | Payments ]`）；预算概览新增「今年累计实付」可点击跳转条，实付账单视角由 `PaymentStatsCalculator` 聚合展示年度实付总额、本月实付（查看往年为月均实付）、总笔数、支持点击筛选单月的 **12 个月动画迷你柱状图**以及按月分组流水明细。
+  - 新增 `PaymentRecordEditorSheet` 底部抽屉：支持从现有订阅一键填充或自定义条目手动补记历史旧账、11 种币种切换、跟随应用语言的本地化日期选择器、按原锁定汇率或新币种实时汇率重算人民币折算预览，以及仅删流水的二次确认删除（绝不改动订阅到期日）。
+- **订阅编辑页历史实付卡片**：
+  - 编辑已有订阅时底部新增「历史实付」Style B 卡片，展示累计实付笔数与人民币总额、默认最近 3 条实付明细（超过 3 条支持原地展开全部）以及 `+ 补记` 快捷入口。
+- **自动续费全链路预警闭环（扣款前评估 + 扣款后持续核对）**：
+  - **扣款前（`D-3 ~ D-0`）**：紧急报告卡片与状态栏展开通知自动附加该订阅的历史累计已付笔数与总额，辅助评估自动续费是否值得保留。
+  - **扣款后（`pendingConfirm = true`）**：`Subscription` 新增 `pendingConfirmDueDate` 字段，由 `OverdueReconciler` 顺延时精准记录刚越过的上一期到期日（旧数据由 `BillingDateCalculator.previousDueDate` 防漂移回推兜底）；`DueWindowEvaluator` 与 `HyperOsBadgeManager` 在互斥去重、严格保障「每项待关注订阅恰好 1 条常驻通知」不变量的前提下，为顺延待核对项补齐状态栏常驻核对三键通知（「已扣款记账」「未扣/已取消」「稍后提醒」）、桌面角标计数与紧急报告页「自动续费待核对」独立分组。
+- **Room `v2 -> v3` 无损升级与 `.json` v3 / `.scm` v2 向下兼容备份**：
+  - `AppDatabase` 升级至 `version = 3` 并提供幂等无损 `MIGRATION_2_3`（为 `subscriptions` 新增 `pendingConfirmDueDate` 列，新建 `payment_records` 表及 `paidDate` / `subscriptionId` 索引）。
+  - `BackupManager`（`.json` `schemaVersion = 3`）与 `ScmBackupManager`（`.scm` `schemaVersion = 2`，新增可选 `payments.json`）完整导出与导入实付流水并重建订阅软关联映射，同时 100% 向下兼容旧版 `.json`（`v1`/`v2`）与 `.scm`（`v1`）导入且绝不清空已有流水。
+- **单元测试扩充**：新增 `PaymentRecordEntityAndMigrationTest`、`PaymentRecordAndStatsTest`、`ReminderCoordinatorPaymentTest`，并扩充 `BillingDateCalculatorTest`、`OverdueReconcilerTest`、`DueWindowEvaluatorTest`、`CatCopywriterTest`、`BackupManagerTest`、`VaultBlobAndScmBackupTest`、`SubscriptionEntityMapperTest` 与 `AppStringsTest`，全套测试扩充至 **20 个测试套件共 113 项 JUnit 单元测试**并全部通过。
+
 ## [0.1.4.1] - 2026-12-14
 ### 修复（Fixed）
 - **修复点击「跟随手机锁屏开启保险箱」及系统锁屏解锁在 Android 10–15（含红米 K80 / HyperOS）闪退**：
