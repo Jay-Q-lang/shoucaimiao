@@ -13,6 +13,7 @@ import com.shoucaimiao.app.data.remote.ExchangeRateJsonParser
 import com.shoucaimiao.app.domain.model.AppLanguage
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
+import com.shoucaimiao.app.notification.ReminderSettingsProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -54,7 +55,7 @@ data class AppSettings(
     fun resolvedLanguage(): ResolvedLanguage = appLanguage.resolveEffective()
 }
 
-class SettingsDataStore(private val context: Context) {
+class SettingsDataStore(private val context: Context) : ReminderSettingsProvider {
 
     private object Keys {
         val REMINDER_HOUR = intPreferencesKey("reminder_hour")
@@ -111,7 +112,7 @@ class SettingsDataStore(private val context: Context) {
         )
     }
 
-    suspend fun getSettingsOnce(): AppSettings = settingsFlow.first()
+    override suspend fun getSettingsOnce(): AppSettings = settingsFlow.first()
 
     suspend fun updateReminderTime(hour: Int, minute: Int) {
         context.dataStore.edit { prefs ->

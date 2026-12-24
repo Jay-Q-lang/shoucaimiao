@@ -43,6 +43,39 @@ object DueWindowEvaluator {
     }
 
     /**
+     * 处于 ACTIVE 且已完成自动顺延、等待用户核对扣款的订阅。
+     */
+    fun isPendingConfirm(subscription: Subscription): Boolean {
+        return subscription.status == SubscriptionStatus.ACTIVE && subscription.pendingConfirm
+    }
+
+    /**
+     * 判断是否展示「自动扣款待核对」通知：
+     * 若订阅同时落在 3 天临期窗口（isPending），优先展示临期提醒，避免同一订阅发出两条通知。
+     */
+    fun shouldShowPendingConfirmNotification(
+        subscription: Subscription,
+        now: Instant,
+        today: LocalDate
+    ): Boolean {
+        return isPendingConfirm(subscription) &&
+            !isPending(subscription, today) &&
+            !isSnoozed(subscription, now)
+    }
+
+    /**
+     * 统一判断当前时刻是否需要为该订阅展示任一类型的状态栏提醒（并计入桌面角标）。
+     */
+    fun shouldShowAnyAlertNotification(
+        subscription: Subscription,
+        now: Instant,
+        today: LocalDate
+    ): Boolean {
+        return shouldShowNotification(subscription, now, today) ||
+            shouldShowPendingConfirmNotification(subscription, now, today)
+    }
+
+    /**
      * 计算点击「稍后提醒」后的下次唤醒时刻：
      * - 18:00 前点击：当天 20:00 再次提醒
      * - 18:00 ~ 19:59 点击：顺延 2 小时

@@ -21,7 +21,8 @@ class DueWindowEvaluatorTest {
         status: SubscriptionStatus = SubscriptionStatus.ACTIVE,
         isTrial: Boolean = false,
         trialEndDate: LocalDate? = null,
-        snoozedUntil: ZonedDateTime? = null
+        snoozedUntil: ZonedDateTime? = null,
+        pendingConfirm: Boolean = false
     ) = Subscription(
         id = 1L,
         name = "B站大会员",
@@ -32,7 +33,8 @@ class DueWindowEvaluatorTest {
         status = status,
         isTrial = isTrial,
         trialEndDate = trialEndDate,
-        snoozedUntil = snoozedUntil?.toInstant()
+        snoozedUntil = snoozedUntil?.toInstant(),
+        pendingConfirm = pendingConfirm
     )
 
     @Test
@@ -94,5 +96,49 @@ class DueWindowEvaluatorTest {
             ZonedDateTime.of(2026, 5, 11, 9, 0, 0, 0, zone).toInstant(),
             DueWindowEvaluator.computeSnoozeUntil(clickNight, defaultHour = 9, defaultMinute = 0)
         )
+    }
+
+    @Test
+    fun `pendingConfirm inside 3-day window uses pending notification only for mutual exclusion`() {
+        val now = ZonedDateTime.of(2026, 5, 10, 10, 0, 0, 0, zone).toInstant()
+        val item = sub(dueDate = today.plusDays(2), pendingConfirm = true)
+
+        assertTrue(DueWindowEvaluator.isPendingConfirm(item))
+        assertTrue(DueWindowEvaluator.shouldShowNotification(item, now, today))
+        assertFalse(DueWindowEvaluator.shouldShowPendingConfirmNotification(item, now, today))
+        assertTrue(DueWindowEvaluator.shouldShowAnyAlertNotification(item, now, today))
+    }
+
+    @Test
+    fun `pendingConfirm outside 3-day window respects snooze and active status`() {
+        val nowMorning = ZonedDateTime.of(2026, 5, 10, 10, 0, 0, 0, zone)
+        val snoozedToEvening = ZonedDateTime.of(2026, 5, 10, 20, 0, 0, 0, zone)
+
+        val activeUnSnoozed = sub(dueDate = today.plusDays(20), pendingConfirm = true)
+        assertFalse(DueWindowEvaluator.shouldShowNotification(activeUnSnoozed, nowMorning.toInstant(), today))
+        assertTrue(DueWindowEvaluator.shouldShowPendingConfirmNotification(activeUnSnoozed, nowMorning.toInstant(), today))
+        assertTrue(DueWindowEvaluator.shouldShowAnyAlertNotification(activeUnSnoozed, nowMorning.toInstant(), today))
+
+        val activeSnoozed = sub(
+            dueDate = today.plusDays(20),
+            pendingConfirm = true,
+            snoozedUntil = snoozedToEvening
+        )
+        assertFalse(DueWindowEvaluator.shouldShowPendingConfirmNotification(activeSnoozed, nowMorning.toInstant(), today))
+        assertFalse(DueWindowEvaluator.shouldShowAnyAlertNotification(activeSnoozed, nowMorning.toInstant(), today))
+        assertTrue(DueWindowEvaluator.shouldShowPendingConfirmNotification(activeSnoozed, snoozedToEvening.toInstant(), today))
+
+        val cancelled = sub(dueDate = today.plusDays(20), status = SubscriptionStatus.CANCELLED, pendingConfirm = true)
+        assertFalse(DueWindowEvaluator.isPendingConfirm(cancelled))
+        assertFalse(DueWindowEvaluator.shouldShowPendingConfirmNotification(cancelled, nowMorning.toInstant(), today))
+        assertFalse(DueWindowEvaluator.shouldShowAnyAlertNotification(cancelled, nowMorning.toInstant(), today))
+
+        val paused = sub(dueDate = today.plusDays(20), status = SubscriptionStatus.PAUSED, pendingConfirm = true)
+        assertFalse(DueWindowEvaluator.isPendingConfirm(paused))
+        assertFalse(DueWindowEvaluator.shouldShowPendingConfirmNotification(paused, nowMorning.toInstant(), today))
+
+        val normalFuture = sub(dueDate = today.plusDays(20), pendingConfirm = false)
+        assertFalse(DueWindowEvaluator.shouldShowPendingConfirmNotification(normalFuture, nowMorning.toInstant(), today))
+        assertFalse(DueWindowEvaluator.shouldShowAnyAlertNotification(normalFuture, nowMorning.toInstant(), today))
     }
 }

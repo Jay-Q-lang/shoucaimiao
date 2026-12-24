@@ -1,37 +1,53 @@
 package com.shoucaimiao.app.notification
 
-import com.shoucaimiao.app.data.preferences.SettingsDataStore
 import com.shoucaimiao.app.domain.logic.BillingDateCalculator
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
 import com.shoucaimiao.app.domain.logic.OverdueReconciler
+import com.shoucaimiao.app.domain.logic.PaymentRecordFactory
+import com.shoucaimiao.app.domain.logic.PaymentStatsCalculator
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
+import com.shoucaimiao.app.domain.repository.PaymentRecordRepository
 import com.shoucaimiao.app.domain.repository.SubscriptionRepository
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
  * 提醒与状态流转总协调器：
- * 统一处理「过期自动顺延对账 -> 状态栏通知与红米K80桌面角标同步 -> 下一次精准闹钟排期」，
- * 同时供 App 内按钮与通知栏快捷操作按钮复用。
+ * 统一处理「过期自动顺延对账 -> 实付历史幂等记账 -> 状态栏通知与桌面角标同步 -> 下一次精准闹钟排期」，
+ * 同时供 App 内按钮与通知栏快捷操作按钮复用。所有写操作通过 Mutex 串行化防止连点重复记账。
  */
 class ReminderCoordinator(
     private val repository: SubscriptionRepository,
-    private val settingsDataStore: SettingsDataStore,
-    private val badgeManager: HyperOsBadgeManager,
-    private val scheduler: ReminderScheduler
+    private val paymentRepository: PaymentRecordRepository,
+    private val settingsProvider: ReminderSettingsProvider,
+    private val badgePort: NotificationBadgePort,
+    private val schedulePort: ReminderSchedulePort,
+    private val clock: Clock = Clock.systemDefaultZone()
 ) {
+    private val actionMutex = Mutex()
+    private val recentManualRenewAt = mutableMapOf<Long, Instant>()
 
-    suspend fun reconcileSyncAndSchedule(forceAlert: Boolean = false) {
-        val zone = ZoneId.systemDefault()
-        val nowZdt = ZonedDateTime.now(zone)
+    companion object {
+        private val MANUAL_RENEW_DEBOUNCE: Duration = Duration.ofSeconds(2)
+    }
+
+    suspend fun reconcileSyncAndSchedule(forceAlert: Boolean = false) = actionMutex.withLock {
+        reconcileSyncAndScheduleLocked(forceAlert)
+    }
+
+    private suspend fun reconcileSyncAndScheduleLocked(forceAlert: Boolean) {
+        val nowZdt = ZonedDateTime.now(clock)
         val nowInstant = nowZdt.toInstant()
         val today = nowZdt.toLocalDate()
-        val settings = settingsDataStore.getSettingsOnce()
+        val settings = settingsProvider.getSettingsOnce()
 
         var allSubs = repository.getAllOnce()
 
-        // 1. 自动续费过期未操作对账（顺延周期并标记 pendingConfirm）
+        // 1. 自动续费过期未操作对账（顺延周期并标记 pendingConfirm + pendingConfirmDueDate）
         val overdueUpdates = OverdueReconciler.findOverdueUpdates(allSubs, today, nowInstant)
         val overdueIds = overdueUpdates.map { it.id }.toSet()
 
@@ -50,15 +66,18 @@ class ReminderCoordinator(
             allSubs = repository.getAllOnce()
         }
 
-        // 3. 同步通知栏与桌面图标角标（按用户当前语言渲染通知文案与操作按钮）
-        badgeManager.syncPendingNotifications(
+        // 3. 聚合历史实付统计，同步通知栏（临期 + 待核对互斥）与桌面图标角标
+        val allPayments = paymentRepository.getAllOnce()
+        val spendBySubId = PaymentStatsCalculator.summarizeBySubscription(allPayments, today.year)
+        badgePort.syncPendingNotifications(
             subscriptions = allSubs,
             today = today,
             now = nowInstant,
             showDailySummary = settings.dailySummaryEnabled,
             forceAlert = forceAlert,
             rateTable = settings.exchangeRateTable,
-            language = settings.resolvedLanguage()
+            language = settings.resolvedLanguage(),
+            spendBySubId = spendBySubId
         )
 
         // 4. 安排下一个最近的精准闹钟唤醒点
@@ -68,39 +87,71 @@ class ReminderCoordinator(
             defaultHour = settings.reminderHour,
             defaultMinute = settings.reminderMinute
         )
-        scheduler.scheduleNextAlarm(nextTrigger)
+        schedulePort.scheduleNextAlarm(nextTrigger)
     }
 
-    suspend fun markRenewed(subscriptionId: Long) {
-        val sub = repository.getById(subscriptionId) ?: return
-        val nowZdt = ZonedDateTime.now()
+    suspend fun markRenewed(subscriptionId: Long): Boolean = actionMutex.withLock {
+        val sub = repository.getById(subscriptionId) ?: return@withLock false
+        val nowZdt = ZonedDateTime.now(clock)
+        val today = nowZdt.toLocalDate()
+        val nowInstant = nowZdt.toInstant()
+
+        val lastRenew = recentManualRenewAt[subscriptionId]
+        if (lastRenew != null &&
+            !nowInstant.isBefore(lastRenew) &&
+            Duration.between(lastRenew, nowInstant) < MANUAL_RENEW_DEBOUNCE
+        ) {
+            return@withLock false
+        }
+
+        val settings = settingsProvider.getSettingsOnce()
+        val record = PaymentRecordFactory.fromManualRenew(
+            subscription = sub,
+            today = today,
+            rateTable = settings.exchangeRateTable,
+            now = nowInstant
+        )
+        val billingDueDate = record?.billingDueDate
+        val recorded = if (record != null &&
+            billingDueDate != null &&
+            !paymentRepository.existsAutoRecord(subscriptionId, billingDueDate)
+        ) {
+            paymentRepository.upsert(record)
+            true
+        } else {
+            false
+        }
+
         val renewed = BillingDateCalculator.markRenewed(
             subscription = sub,
-            referenceToday = nowZdt.toLocalDate(),
-            now = nowZdt.toInstant()
+            referenceToday = today,
+            now = nowInstant
         )
         repository.upsert(renewed)
-        badgeManager.cancelSubscriptionNotification(subscriptionId)
-        reconcileSyncAndSchedule(forceAlert = false)
+        recentManualRenewAt[subscriptionId] = nowInstant
+        badgePort.cancelSubscriptionNotification(subscriptionId)
+        reconcileSyncAndScheduleLocked(forceAlert = false)
+        recorded
     }
 
-    suspend fun markCancelled(subscriptionId: Long) {
-        val sub = repository.getById(subscriptionId) ?: return
+    suspend fun markCancelled(subscriptionId: Long) = actionMutex.withLock {
+        val sub = repository.getById(subscriptionId) ?: return@withLock
         val cancelled = sub.copy(
             status = SubscriptionStatus.CANCELLED,
             pendingConfirm = false,
+            pendingConfirmDueDate = null,
             snoozedUntil = null,
-            updatedAt = Instant.now()
+            updatedAt = clock.instant()
         )
         repository.upsert(cancelled)
-        badgeManager.cancelSubscriptionNotification(subscriptionId)
-        reconcileSyncAndSchedule(forceAlert = false)
+        badgePort.cancelSubscriptionNotification(subscriptionId)
+        reconcileSyncAndScheduleLocked(forceAlert = false)
     }
 
-    suspend fun snooze(subscriptionId: Long) {
-        val sub = repository.getById(subscriptionId) ?: return
-        val settings = settingsDataStore.getSettingsOnce()
-        val nowZdt = ZonedDateTime.now()
+    suspend fun snooze(subscriptionId: Long) = actionMutex.withLock {
+        val sub = repository.getById(subscriptionId) ?: return@withLock
+        val settings = settingsProvider.getSettingsOnce()
+        val nowZdt = ZonedDateTime.now(clock)
         val snoozedUntil = DueWindowEvaluator.computeSnoozeUntil(
             clickedAt = nowZdt,
             defaultHour = settings.reminderHour,
@@ -111,14 +162,46 @@ class ReminderCoordinator(
             updatedAt = nowZdt.toInstant()
         )
         repository.upsert(updated)
-        badgeManager.cancelSubscriptionNotification(subscriptionId)
-        reconcileSyncAndSchedule(forceAlert = false)
+        badgePort.cancelSubscriptionNotification(subscriptionId)
+        reconcileSyncAndScheduleLocked(forceAlert = false)
     }
 
-    suspend fun confirmAutoRenewalChecked(subscriptionId: Long) {
-        val sub = repository.getById(subscriptionId) ?: return
-        if (!sub.pendingConfirm) return
-        repository.upsert(sub.copy(pendingConfirm = false, updatedAt = Instant.now()))
-        reconcileSyncAndSchedule(forceAlert = false)
+    suspend fun confirmAutoRenewalChecked(subscriptionId: Long): Boolean = actionMutex.withLock {
+        val sub = repository.getById(subscriptionId) ?: return@withLock false
+        if (!sub.pendingConfirm) return@withLock false
+
+        val nowZdt = ZonedDateTime.now(clock)
+        val today = nowZdt.toLocalDate()
+        val nowInstant = nowZdt.toInstant()
+        val settings = settingsProvider.getSettingsOnce()
+
+        val record = PaymentRecordFactory.fromAutoConfirm(
+            subscription = sub,
+            today = today,
+            rateTable = settings.exchangeRateTable,
+            now = nowInstant
+        )
+        val billingDueDate = record?.billingDueDate
+        val recorded = if (record != null &&
+            billingDueDate != null &&
+            !paymentRepository.existsAutoRecord(subscriptionId, billingDueDate)
+        ) {
+            paymentRepository.upsert(record)
+            true
+        } else {
+            false
+        }
+
+        repository.upsert(
+            sub.copy(
+                pendingConfirm = false,
+                pendingConfirmDueDate = null,
+                snoozedUntil = null,
+                updatedAt = nowInstant
+            )
+        )
+        badgePort.cancelSubscriptionNotification(subscriptionId)
+        reconcileSyncAndScheduleLocked(forceAlert = false)
+        recorded
     }
 }

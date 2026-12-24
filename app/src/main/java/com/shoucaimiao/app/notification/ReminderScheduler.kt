@@ -13,7 +13,7 @@ import java.time.Instant
  * 优先使用 setExactAndAllowWhileIdle 穿透 Doze 模式准点提醒；
  * 若用户在 Android 14/15 上暂未授予 SCHEDULE_EXACT_ALARM 权限，自动安全降级为 setAndAllowWhileIdle 防止崩溃。
  */
-class ReminderScheduler(private val context: Context) {
+class ReminderScheduler(private val context: Context) : ReminderSchedulePort {
 
     companion object {
         private const val ALARM_REQUEST_CODE = 8_800
@@ -28,7 +28,7 @@ class ReminderScheduler(private val context: Context) {
         }
     }
 
-    fun scheduleNextAlarm(triggerAt: Instant) {
+    override fun scheduleNextAlarm(triggerAt: Instant) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pendingIntent = buildAlarmPendingIntent()
         val triggerMillis = triggerAt.toEpochMilli()

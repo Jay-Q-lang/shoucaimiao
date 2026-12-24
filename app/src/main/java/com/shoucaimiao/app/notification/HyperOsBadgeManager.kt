@@ -15,8 +15,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.shoucaimiao.app.R
+import com.shoucaimiao.app.domain.logic.BillingDateCalculator
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
+import com.shoucaimiao.app.domain.logic.SubscriptionSpendSummary
 import com.shoucaimiao.app.domain.model.AppLanguage
+import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.ExchangeRateTable
 import com.shoucaimiao.app.domain.model.ResolvedLanguage
 import com.shoucaimiao.app.domain.model.Subscription
@@ -29,7 +32,7 @@ import java.time.LocalDate
  * 独立封装的全安卓多品牌（小米 HyperOS / 华为 HarmonyOS / 荣耀 MagicOS / OPPO ColorOS / vivo OriginOS / 三星 One UI / 原生 Android）
  * 状态栏常驻通知与桌面图标数字角标管理模块。
  */
-class HyperOsBadgeManager(private val context: Context) {
+class HyperOsBadgeManager(private val context: Context) : NotificationBadgePort {
 
     private val catAvatarBitmap: Bitmap? by lazy {
         runCatching {
@@ -46,6 +49,7 @@ class HyperOsBadgeManager(private val context: Context) {
         const val EXTRA_SUBSCRIPTION_ID = "extra_subscription_id"
 
         const val ACTION_MARK_RENEWED = "com.shoucaimiao.app.action.MARK_RENEWED"
+        const val ACTION_CONFIRM_AUTO_RENEWED = "com.shoucaimiao.app.action.CONFIRM_AUTO_RENEWED"
         const val ACTION_MARK_CANCELLED = "com.shoucaimiao.app.action.MARK_CANCELLED"
         const val ACTION_SNOOZE = "com.shoucaimiao.app.action.SNOOZE"
         const val ACTION_DISMISS_TEST = "com.shoucaimiao.app.action.DISMISS_TEST"
@@ -73,14 +77,15 @@ class HyperOsBadgeManager(private val context: Context) {
      * 同步当前所有订阅的状态栏通知与红米 K80 桌面角标。
      * @param forceAlert 是否触发声音/横幅提醒（定时闹钟到点传 true；App 内部编辑列表同步传 false 避免频繁响铃）。
      */
-    fun syncPendingNotifications(
+    override fun syncPendingNotifications(
         subscriptions: List<Subscription>,
         today: LocalDate,
-        now: Instant = Instant.now(),
-        showDailySummary: Boolean = false,
-        forceAlert: Boolean = false,
-        rateTable: ExchangeRateTable = ExchangeRateTable(),
-        language: ResolvedLanguage = AppLanguage.SYSTEM.resolveEffective()
+        now: Instant,
+        showDailySummary: Boolean,
+        forceAlert: Boolean,
+        rateTable: ExchangeRateTable,
+        language: ResolvedLanguage,
+        spendBySubId: Map<Long, SubscriptionSpendSummary>
     ) {
         NotificationChannelHelper.ensureChannelsCreated(context, language)
         if (!hasNotificationPermission()) return
@@ -88,13 +93,23 @@ class HyperOsBadgeManager(private val context: Context) {
         val systemManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        val notifiableSubs = subscriptions
+        val notifiablePending = subscriptions
             .filter { DueWindowEvaluator.shouldShowNotification(it, now, today) }
             .sortedBy { DueWindowEvaluator.daysUntilDue(it, today) }
+        val pendingIds = notifiablePending.map { it.id }.toSet()
 
-        val activeTargetIds = notifiableSubs.map { notificationIdFor(it.id) }.toSet()
+        val notifiablePendingConfirm = subscriptions
+            .filter {
+                it.id !in pendingIds &&
+                    DueWindowEvaluator.shouldShowPendingConfirmNotification(it, now, today)
+            }
+            .sortedBy { it.pendingConfirmDueDate ?: it.nextDueDate }
 
-        // 清理已不再属于待处理（已续费、已取消、稍后提醒、改期或已删除）的历史通知，确保角标精确归位
+        val activeTargetIds = (notifiablePending + notifiablePendingConfirm)
+            .map { notificationIdFor(it.id) }
+            .toSet()
+
+        // 清理已不再属于待处理/待核对的历史通知，确保角标精确归位
         for (statusBarNotif in systemManager.activeNotifications) {
             val id = statusBarNotif.id
             if (id >= SUBSCRIPTION_NOTIF_BASE_ID && id !in activeTargetIds) {
@@ -102,23 +117,49 @@ class HyperOsBadgeManager(private val context: Context) {
             }
         }
 
-        // 为每个待处理订阅发送/刷新恰好 1 条独立常驻通知
-        for (sub in notifiableSubs) {
-            postSingleSubscriptionNotification(systemManager, sub, today, forceAlert, rateTable, language)
+        // 为每个待处理订阅与待核对订阅各发送/刷新恰好 1 条独立常驻通知（复用 notificationIdFor）
+        for (sub in notifiablePending) {
+            postSingleSubscriptionNotification(
+                systemManager,
+                sub,
+                today,
+                forceAlert,
+                rateTable,
+                language,
+                spendBySubId[sub.id]
+            )
+        }
+        for (sub in notifiablePendingConfirm) {
+            postPendingConfirmNotification(
+                systemManager,
+                sub,
+                forceAlert,
+                rateTable,
+                language,
+                spendBySubId[sub.id]
+            )
         }
 
+        val totalCount = notifiablePending.size + notifiablePendingConfirm.size
         // 同步各品牌桌面启动器数字角标（华为/荣耀/vivo/OPPO/三星等）
-        OemLauncherBadgeHelper.updateBadgeCount(context, notifiableSubs.size)
+        OemLauncherBadgeHelper.updateBadgeCount(context, totalCount)
 
-        // 每日紧急报告汇总通知（仅在用户开启且有待处理项时发送，使用关闭角标渠道）
-        if (showDailySummary && notifiableSubs.isNotEmpty()) {
-            postDailySummaryNotification(systemManager, notifiableSubs, forceAlert, rateTable, language)
+        // 每日紧急报告汇总通知（仅在用户开启且有待关注项时发送，使用关闭角标渠道）
+        if (showDailySummary && totalCount > 0) {
+            postDailySummaryNotification(
+                systemManager,
+                notifiablePending,
+                notifiablePendingConfirm,
+                forceAlert,
+                rateTable,
+                language
+            )
         } else {
             systemManager.cancel(SUMMARY_NOTIF_ID)
         }
     }
 
-    fun cancelSubscriptionNotification(subscriptionId: Long) {
+    override fun cancelSubscriptionNotification(subscriptionId: Long) {
         val systemManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         systemManager.cancel(notificationIdFor(subscriptionId))
@@ -203,30 +244,101 @@ class HyperOsBadgeManager(private val context: Context) {
         today: LocalDate,
         forceAlert: Boolean,
         rateTable: ExchangeRateTable,
-        language: ResolvedLanguage
+        language: ResolvedLanguage,
+        spendSummary: SubscriptionSpendSummary?
     ) {
         val notifId = notificationIdFor(subscription.id)
-        val copy = CatCopywriter.buildCopy(subscription, today, rateTable, language)
+        val copy = CatCopywriter.buildCopy(subscription, today, rateTable, language, spendSummary)
         val isEn = language == ResolvedLanguage.EN
-        val openPendingIntent = buildOpenUrgentReportPendingIntent(requestCode = notifId)
 
-        val renewedIntent = buildActionPendingIntent(
-            action = ACTION_MARK_RENEWED,
-            subscriptionId = subscription.id,
-            requestCode = notifId * 10 + 1
+        postOngoingSubscriptionNotification(
+            systemManager = systemManager,
+            notifId = notifId,
+            copy = copy,
+            forceAlert = forceAlert,
+            actions = listOf(
+                (if (isEn) "Renewed" else "已续费") to buildActionPendingIntent(
+                    action = ACTION_MARK_RENEWED,
+                    subscriptionId = subscription.id,
+                    requestCode = notifId * 10 + 1
+                ),
+                (if (isEn) "Cancelled" else "已取消") to buildActionPendingIntent(
+                    action = ACTION_MARK_CANCELLED,
+                    subscriptionId = subscription.id,
+                    requestCode = notifId * 10 + 2
+                ),
+                (if (isEn) "Snooze" else "稍后提醒") to buildActionPendingIntent(
+                    action = ACTION_SNOOZE,
+                    subscriptionId = subscription.id,
+                    requestCode = notifId * 10 + 3
+                )
+            )
         )
-        val cancelledIntent = buildActionPendingIntent(
-            action = ACTION_MARK_CANCELLED,
-            subscriptionId = subscription.id,
-            requestCode = notifId * 10 + 2
-        )
-        val snoozeIntent = buildActionPendingIntent(
-            action = ACTION_SNOOZE,
-            subscriptionId = subscription.id,
-            requestCode = notifId * 10 + 3
-        )
+    }
 
-        val notification = NotificationCompat.Builder(
+    private fun postPendingConfirmNotification(
+        systemManager: NotificationManager,
+        subscription: Subscription,
+        forceAlert: Boolean,
+        rateTable: ExchangeRateTable,
+        language: ResolvedLanguage,
+        spendSummary: SubscriptionSpendSummary?
+    ) {
+        val notifId = notificationIdFor(subscription.id)
+        val anchorDay = if (subscription.cycleType == CycleType.CUSTOM_DAYS) {
+            subscription.nextDueDate.dayOfMonth
+        } else {
+            subscription.anchorDay
+        }
+        val coveredDueDate = subscription.pendingConfirmDueDate
+            ?: BillingDateCalculator.previousDueDate(
+                currentDueDate = subscription.nextDueDate,
+                anchorDay = anchorDay,
+                cycleType = subscription.cycleType,
+                customCycleDays = subscription.customCycleDays
+            )
+        val copy = CatCopywriter.buildPendingConfirmCopy(
+            subscription = subscription,
+            coveredDueDate = coveredDueDate,
+            rateTable = rateTable,
+            language = language,
+            spendSummary = spendSummary
+        )
+        val isEn = language == ResolvedLanguage.EN
+
+        postOngoingSubscriptionNotification(
+            systemManager = systemManager,
+            notifId = notifId,
+            copy = copy,
+            forceAlert = forceAlert,
+            actions = listOf(
+                (if (isEn) "Log Charge" else "已扣款记账") to buildActionPendingIntent(
+                    action = ACTION_CONFIRM_AUTO_RENEWED,
+                    subscriptionId = subscription.id,
+                    requestCode = notifId * 10 + 4
+                ),
+                (if (isEn) "Not Charged" else "未扣/已取消") to buildActionPendingIntent(
+                    action = ACTION_MARK_CANCELLED,
+                    subscriptionId = subscription.id,
+                    requestCode = notifId * 10 + 2
+                ),
+                (if (isEn) "Snooze" else "稍后提醒") to buildActionPendingIntent(
+                    action = ACTION_SNOOZE,
+                    subscriptionId = subscription.id,
+                    requestCode = notifId * 10 + 3
+                )
+            )
+        )
+    }
+
+    private fun postOngoingSubscriptionNotification(
+        systemManager: NotificationManager,
+        notifId: Int,
+        copy: CatNotificationCopy,
+        forceAlert: Boolean,
+        actions: List<Pair<String, PendingIntent>>
+    ) {
+        val builder = NotificationCompat.Builder(
             context,
             NotificationChannelHelper.CHANNEL_URGENT_SUBSCRIPTION
         )
@@ -242,12 +354,13 @@ class HyperOsBadgeManager(private val context: Context) {
             .setAutoCancel(false)
             .setOnlyAlertOnce(!forceAlert)
             .setNumber(1)
-            .setContentIntent(openPendingIntent)
-            .addAction(0, if (isEn) "Renewed" else "已续费", renewedIntent)
-            .addAction(0, if (isEn) "Cancelled" else "已取消", cancelledIntent)
-            .addAction(0, if (isEn) "Snooze" else "稍后提醒", snoozeIntent)
-            .build()
+            .setContentIntent(buildOpenUrgentReportPendingIntent(requestCode = notifId))
 
+        actions.forEach { (label, pendingIntent) ->
+            builder.addAction(0, label, pendingIntent)
+        }
+
+        val notification = builder.build()
         notification.flags =
             notification.flags or Notification.FLAG_NO_CLEAR or Notification.FLAG_ONGOING_EVENT
         applyMiuiMessageCountIfSupported(notification, 1)
@@ -258,12 +371,16 @@ class HyperOsBadgeManager(private val context: Context) {
     private fun postDailySummaryNotification(
         systemManager: NotificationManager,
         pendingSubs: List<Subscription>,
+        pendingConfirmSubs: List<Subscription>,
         forceAlert: Boolean,
         rateTable: ExchangeRateTable,
         language: ResolvedLanguage
     ) {
         val isEn = language == ResolvedLanguage.EN
-        val totalYuan = pendingSubs
+        val allSubs = pendingSubs + pendingConfirmSubs
+        val totalCount = allSubs.size
+        val confirmCount = pendingConfirmSubs.size
+        val totalYuan = allSubs
             .fold(BigDecimal.ZERO) { acc, sub ->
                 acc.add(rateTable.convertCentsToCnyExact(sub.priceCents, sub.currency))
             }
@@ -271,26 +388,40 @@ class HyperOsBadgeManager(private val context: Context) {
             .stripTrailingZeros()
             .toPlainString()
 
+        val title = when {
+            confirmCount > 0 && isEn ->
+                "🐾 PennyCat Alert: $totalCount items ($confirmCount to verify)"
+            confirmCount > 0 ->
+                "🐾 守财喵提醒：$totalCount 项待关注（含 $confirmCount 项待核对）"
+            isEn ->
+                "🐾 PennyCat Urgent Report: $totalCount due soon"
+            else ->
+                "🐾 守财喵紧急报告：$totalCount 项订阅待处理"
+        }
+
+        val text = when {
+            confirmCount > 0 && pendingSubs.isEmpty() && isEn ->
+                "Auto-pay rolled over (est. ¥$totalYuan) — tap to verify or cancel~"
+            confirmCount > 0 && pendingSubs.isEmpty() ->
+                "有自动扣款已顺延（约 ¥$totalYuan），点开核对是否扣款或取消～"
+            confirmCount > 0 && isEn ->
+                "Est. ¥$totalYuan across upcoming & rolled-over items — tap to review~"
+            confirmCount > 0 ->
+                "合计约 ¥$totalYuan（含临期与待核对），点开一键处理～"
+            isEn ->
+                "Est. total ¥$totalYuan due soon — tap to review cancel paths~"
+            else ->
+                "这几天预计将扣款 ¥$totalYuan 喵，点开查看取消路径并一键处理～"
+        }
+
         val notification = NotificationCompat.Builder(
             context,
             NotificationChannelHelper.CHANNEL_DAILY_SUMMARY
         )
             .setSmallIcon(R.drawable.ic_cat_notification)
             .setLargeIcon(catAvatarBitmap)
-            .setContentTitle(
-                if (isEn) {
-                    "🐾 PennyCat Urgent Report: ${pendingSubs.size} due soon"
-                } else {
-                    "🐾 守财喵紧急报告：${pendingSubs.size} 项订阅待处理"
-                }
-            )
-            .setContentText(
-                if (isEn) {
-                    "Est. total ¥$totalYuan due soon — tap to review cancel paths~"
-                } else {
-                    "这几天预计将扣款 ¥$totalYuan 喵，点开查看取消路径并一键处理～"
-                }
-            )
+            .setContentTitle(title)
+            .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setNumber(0)

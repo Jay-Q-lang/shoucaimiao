@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 处理通知栏上的「已续费」「已取消」「稍后提醒」及测试通知清除按钮，无需打开 App 即可后台直接处理并刷新桌面角标。
+ * 处理通知栏上的「已续费」「已扣款记账」「已取消/未扣」「稍后提醒」及测试通知清除按钮，无需打开 App 即可后台直接处理并刷新桌面角标。
  */
 class NotificationActionReceiver : BroadcastReceiver() {
 
@@ -32,6 +32,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 when (action) {
                     HyperOsBadgeManager.ACTION_MARK_RENEWED ->
                         app.container.reminderCoordinator.markRenewed(subscriptionId)
+
+                    HyperOsBadgeManager.ACTION_CONFIRM_AUTO_RENEWED ->
+                        app.container.reminderCoordinator.confirmAutoRenewalChecked(subscriptionId)
 
                     HyperOsBadgeManager.ACTION_MARK_CANCELLED ->
                         app.container.reminderCoordinator.markCancelled(subscriptionId)

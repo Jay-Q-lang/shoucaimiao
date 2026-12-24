@@ -56,9 +56,10 @@ class AppContainer(val appContext: Application) {
     val reminderCoordinator: ReminderCoordinator by lazy {
         ReminderCoordinator(
             repository = repository,
-            settingsDataStore = settingsDataStore,
-            badgeManager = badgeManager,
-            scheduler = reminderScheduler
+            paymentRepository = paymentRepository,
+            settingsProvider = settingsDataStore,
+            badgePort = badgeManager,
+            schedulePort = reminderScheduler
         )
     }
 }
