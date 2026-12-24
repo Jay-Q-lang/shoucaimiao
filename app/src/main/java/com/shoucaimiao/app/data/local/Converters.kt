@@ -2,8 +2,10 @@ package com.shoucaimiao.app.data.local
 
 import androidx.room.TypeConverter
 import com.shoucaimiao.app.domain.model.CycleType
+import com.shoucaimiao.app.domain.model.PaymentRecordSource
 import com.shoucaimiao.app.domain.model.SubscriptionSource
 import com.shoucaimiao.app.domain.model.SubscriptionStatus
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 
@@ -41,4 +43,18 @@ class Converters {
     @TypeConverter
     fun toSource(value: String): SubscriptionSource =
         runCatching { SubscriptionSource.valueOf(value) }.getOrDefault(SubscriptionSource.MANUAL)
+
+    @TypeConverter
+    fun fromBigDecimal(value: BigDecimal): String = value.toPlainString()
+
+    @TypeConverter
+    fun toBigDecimal(value: String): BigDecimal =
+        value.trim().takeIf { it.isNotEmpty() }?.toBigDecimalOrNull() ?: BigDecimal.ONE
+
+    @TypeConverter
+    fun fromPaymentRecordSource(value: PaymentRecordSource): String = value.name
+
+    @TypeConverter
+    fun toPaymentRecordSource(value: String): PaymentRecordSource =
+        runCatching { PaymentRecordSource.valueOf(value) }.getOrDefault(PaymentRecordSource.MANUAL_ENTRY)
 }

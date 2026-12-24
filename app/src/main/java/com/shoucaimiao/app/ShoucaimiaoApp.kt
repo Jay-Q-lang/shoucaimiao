@@ -5,12 +5,14 @@ import com.shoucaimiao.app.data.local.AppDatabase
 import com.shoucaimiao.app.data.local.VaultDatabase
 import com.shoucaimiao.app.data.preferences.SettingsDataStore
 import com.shoucaimiao.app.data.remote.ExchangeRateService
+import com.shoucaimiao.app.data.repository.PaymentRecordRepositoryImpl
 import com.shoucaimiao.app.data.repository.SubscriptionRepositoryImpl
 import com.shoucaimiao.app.data.vault.VaultBlobStore
 import com.shoucaimiao.app.data.vault.VaultMetaDataStore
 import com.shoucaimiao.app.data.vault.VaultRepository
 import com.shoucaimiao.app.data.vault.VaultSessionManager
 import com.shoucaimiao.app.domain.model.AppLanguage
+import com.shoucaimiao.app.domain.repository.PaymentRecordRepository
 import com.shoucaimiao.app.domain.repository.SubscriptionRepository
 import com.shoucaimiao.app.notification.DailyFallbackWorker
 import com.shoucaimiao.app.notification.HyperOsBadgeManager
@@ -45,6 +47,9 @@ class AppContainer(val appContext: Application) {
     val exchangeRateService: ExchangeRateService by lazy { ExchangeRateService(settingsDataStore) }
     val repository: SubscriptionRepository by lazy {
         SubscriptionRepositoryImpl(database.subscriptionDao())
+    }
+    val paymentRepository: PaymentRecordRepository by lazy {
+        PaymentRecordRepositoryImpl(database.paymentRecordDao())
     }
     val badgeManager: HyperOsBadgeManager by lazy { HyperOsBadgeManager(appContext) }
     val reminderScheduler: ReminderScheduler by lazy { ReminderScheduler(appContext) }

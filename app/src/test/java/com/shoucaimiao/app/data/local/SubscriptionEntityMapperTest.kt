@@ -48,6 +48,37 @@ class SubscriptionEntityMapperTest {
     }
 
     @Test
+    fun `round-trip Subscription to SubscriptionEntity preserves pendingConfirmDueDate`() {
+        val created = Instant.ofEpochMilli(1_760_000_000_000L)
+        val updated = Instant.ofEpochMilli(1_760_000_500_000L)
+        val pendingDate = LocalDate.of(2026, 7, 15)
+        val withPendingDate = Subscription(
+            id = 7L,
+            name = "Netflix",
+            category = "影视娱乐",
+            priceCents = 4900L,
+            currency = "CNY",
+            cycleType = CycleType.MONTHLY,
+            nextDueDate = LocalDate.of(2026, 8, 15),
+            anchorDay = 15,
+            pendingConfirm = true,
+            pendingConfirmDueDate = pendingDate,
+            createdAt = created,
+            updatedAt = updated
+        )
+
+        val entityWithDate = withPendingDate.toEntity()
+        assertEquals(pendingDate, entityWithDate.pendingConfirmDueDate)
+        assertEquals(pendingDate, entityWithDate.toDomain().pendingConfirmDueDate)
+
+        val withoutPendingDate = withPendingDate.copy(
+            pendingConfirm = false,
+            pendingConfirmDueDate = null
+        )
+        assertEquals(null, withoutPendingDate.toEntity().toDomain().pendingConfirmDueDate)
+    }
+
+    @Test
     fun `Converters serialize and deserialize LocalDate, Instant and Enums safely`() {
         val converters = Converters()
         val date = LocalDate.of(2026, 2, 28)
