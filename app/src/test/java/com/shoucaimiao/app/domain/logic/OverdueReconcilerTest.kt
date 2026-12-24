@@ -105,4 +105,65 @@ class OverdueReconcilerTest {
         val reconciled = OverdueReconciler.reconcile(sub, today = LocalDate.of(2026, 2, 1))
         assertEquals(sub, reconciled)
     }
+
+    @Test
+    fun `reconcile captures single overdue due date as pendingConfirmDueDate`() {
+        val sub = Subscription(
+            id = 10L,
+            name = "Spotify",
+            category = "影视娱乐",
+            priceCents = 1500L,
+            cycleType = CycleType.MONTHLY,
+            nextDueDate = LocalDate.of(2026, 12, 15),
+            anchorDay = 15,
+            autoRenew = true
+        )
+
+        val reconciled = OverdueReconciler.reconcile(sub, today = LocalDate.of(2026, 12, 20))
+        assertTrue(reconciled.pendingConfirm)
+        assertEquals(LocalDate.of(2026, 12, 15), reconciled.pendingConfirmDueDate)
+        assertEquals(LocalDate.of(2027, 1, 15), reconciled.nextDueDate)
+    }
+
+    @Test
+    fun `reconcile captures most recent passed due date when jumping across two overdue cycles`() {
+        val sub = Subscription(
+            id = 11L,
+            name = "Notion",
+            category = "效率工具",
+            priceCents = 6800L,
+            cycleType = CycleType.MONTHLY,
+            nextDueDate = LocalDate.of(2026, 12, 15),
+            anchorDay = 15,
+            autoRenew = true
+        )
+
+        val reconciled = OverdueReconciler.reconcile(sub, today = LocalDate.of(2027, 2, 20))
+        assertTrue(reconciled.pendingConfirm)
+        assertEquals(LocalDate.of(2027, 2, 15), reconciled.pendingConfirmDueDate)
+        assertEquals(LocalDate.of(2027, 3, 15), reconciled.nextDueDate)
+    }
+
+    @Test
+    fun `reconcile trial rollover captures trialEndDate as pendingConfirmDueDate`() {
+        val sub = Subscription(
+            id = 12L,
+            name = "Claude Pro",
+            category = "AI服务",
+            priceCents = 14500L,
+            cycleType = CycleType.MONTHLY,
+            nextDueDate = LocalDate.of(2026, 12, 30),
+            anchorDay = 10,
+            autoRenew = true,
+            isTrial = true,
+            trialEndDate = LocalDate.of(2026, 12, 10)
+        )
+
+        val reconciled = OverdueReconciler.reconcile(sub, today = LocalDate.of(2026, 12, 12))
+        assertTrue(reconciled.pendingConfirm)
+        assertFalse(reconciled.isTrial)
+        assertNull(reconciled.trialEndDate)
+        assertEquals(LocalDate.of(2026, 12, 10), reconciled.pendingConfirmDueDate)
+        assertEquals(LocalDate.of(2027, 1, 10), reconciled.nextDueDate)
+    }
 }

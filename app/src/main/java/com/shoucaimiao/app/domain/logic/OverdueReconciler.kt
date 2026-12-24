@@ -31,6 +31,7 @@ object OverdueReconciler {
             subscription.anchorDay
         }
 
+        var lastPassedDueDate = baseDate
         var nextDate = BillingDateCalculator.nextDueDate(
             currentDueDate = baseDate,
             anchorDay = effectiveAnchor,
@@ -38,6 +39,7 @@ object OverdueReconciler {
             customCycleDays = subscription.customCycleDays
         )
         while (nextDate.isBefore(today)) {
+            lastPassedDueDate = nextDate
             nextDate = BillingDateCalculator.nextDueDate(
                 currentDueDate = nextDate,
                 anchorDay = effectiveAnchor,
@@ -52,6 +54,7 @@ object OverdueReconciler {
             isTrial = false,
             trialEndDate = null,
             pendingConfirm = true,
+            pendingConfirmDueDate = lastPassedDueDate,
             snoozedUntil = null,
             updatedAt = now
         )

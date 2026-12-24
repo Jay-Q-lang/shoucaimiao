@@ -24,6 +24,7 @@ data class Subscription(
     val note: String = "",
     val status: SubscriptionStatus = SubscriptionStatus.ACTIVE,
     val pendingConfirm: Boolean = false,
+    val pendingConfirmDueDate: LocalDate? = null,
     val snoozedUntil: Instant? = null,
     val source: SubscriptionSource = SubscriptionSource.MANUAL,
     val createdAt: Instant = Instant.now(),

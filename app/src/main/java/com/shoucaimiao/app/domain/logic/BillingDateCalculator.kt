@@ -86,6 +86,40 @@ object BillingDateCalculator {
     }
 
     /**
+     * 计算从 [currentDueDate] 回推一个周期的上次扣款日，复用 [anchorDay] 避免月底/闰日漂移。
+     */
+    fun previousDueDate(
+        currentDueDate: LocalDate,
+        anchorDay: Int,
+        cycleType: CycleType,
+        customCycleDays: Int? = null
+    ): LocalDate {
+        val safeAnchor = anchorDay.coerceIn(1, 31)
+        return when (cycleType) {
+            CycleType.MONTHLY -> {
+                val targetYm = YearMonth.from(currentDueDate).minusMonths(1)
+                targetYm.atDay(minOf(safeAnchor, targetYm.lengthOfMonth()))
+            }
+
+            CycleType.QUARTERLY -> {
+                val targetYm = YearMonth.from(currentDueDate).minusMonths(3)
+                targetYm.atDay(minOf(safeAnchor, targetYm.lengthOfMonth()))
+            }
+
+            CycleType.YEARLY -> {
+                val targetYm = YearMonth.of(currentDueDate.year - 1, currentDueDate.month)
+                targetYm.atDay(minOf(safeAnchor, targetYm.lengthOfMonth()))
+            }
+
+            CycleType.CUSTOM_DAYS -> {
+                val days = requireNotNull(customCycleDays) { "自定义周期必须提供天数" }
+                require(days >= 1) { "自定义周期天数必须大于等于 1" }
+                currentDueDate.minusDays(days.toLong())
+            }
+        }
+    }
+
+    /**
      * 至少顺延一个周期；若原订阅已逾期多个周期，则按周期循环顺延至大于 [referenceToday] 的首个未来扣款日，
      * 确保点击「已续费」或自动续费过期顺延后真正进入下一有效周期。
      */
@@ -140,6 +174,7 @@ object BillingDateCalculator {
             isTrial = false,
             trialEndDate = null,
             pendingConfirm = false,
+            pendingConfirmDueDate = null,
             snoozedUntil = null,
             updatedAt = now
         )

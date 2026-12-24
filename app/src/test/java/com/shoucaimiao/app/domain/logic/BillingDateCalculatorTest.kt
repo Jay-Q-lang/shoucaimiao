@@ -4,6 +4,7 @@ import com.shoucaimiao.app.domain.model.CycleType
 import com.shoucaimiao.app.domain.model.Subscription
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -200,5 +201,69 @@ class BillingDateCalculatorTest {
         assertTrue(displayCats.contains("手机号/通信"))
         assertTrue(displayCats.contains("信用卡年费"))
         assertEquals("其他", displayCats.last())
+    }
+
+    @Test
+    fun `previousDueDate rolls back monthly, yearly leap, quarterly and custom days without drift`() {
+        assertEquals(
+            LocalDate.of(2027, 2, 28),
+            BillingDateCalculator.previousDueDate(
+                currentDueDate = LocalDate.of(2027, 3, 31),
+                anchorDay = 31,
+                cycleType = CycleType.MONTHLY
+            )
+        )
+        assertEquals(
+            LocalDate.of(2024, 2, 29),
+            BillingDateCalculator.previousDueDate(
+                currentDueDate = LocalDate.of(2025, 2, 28),
+                anchorDay = 29,
+                cycleType = CycleType.YEARLY
+            )
+        )
+        assertEquals(
+            LocalDate.of(2026, 2, 28),
+            BillingDateCalculator.previousDueDate(
+                currentDueDate = LocalDate.of(2026, 5, 30),
+                anchorDay = 30,
+                cycleType = CycleType.QUARTERLY
+            )
+        )
+        assertEquals(
+            LocalDate.of(2025, 11, 30),
+            BillingDateCalculator.previousDueDate(
+                currentDueDate = LocalDate.of(2026, 2, 28),
+                anchorDay = 30,
+                cycleType = CycleType.QUARTERLY
+            )
+        )
+        assertEquals(
+            LocalDate.of(2026, 1, 31),
+            BillingDateCalculator.previousDueDate(
+                currentDueDate = LocalDate.of(2026, 2, 14),
+                anchorDay = 31,
+                cycleType = CycleType.CUSTOM_DAYS,
+                customCycleDays = 14
+            )
+        )
+    }
+
+    @Test
+    fun `markRenewed clears pendingConfirmDueDate`() {
+        val pendingSub = Subscription(
+            id = 2L,
+            name = "iCloud+",
+            category = "云存储",
+            priceCents = 2100L,
+            cycleType = CycleType.MONTHLY,
+            nextDueDate = LocalDate.of(2027, 3, 31),
+            anchorDay = 31,
+            pendingConfirm = true,
+            pendingConfirmDueDate = LocalDate.of(2027, 2, 28)
+        )
+
+        val renewed = BillingDateCalculator.markRenewed(pendingSub, referenceToday = LocalDate.of(2027, 3, 2))
+        assertFalse(renewed.pendingConfirm)
+        assertNull(renewed.pendingConfirmDueDate)
     }
 }
