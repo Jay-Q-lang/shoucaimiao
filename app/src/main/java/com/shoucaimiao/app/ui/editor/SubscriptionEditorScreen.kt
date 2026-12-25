@@ -244,6 +244,14 @@ fun SubscriptionEditorScreen(
 
         val effectiveNextDue = if (isTrial && existing == null && !hasStartDate) trialEndDate else nextDueDate
         val safeAnchor = anchorDay.coerceIn(1, 31)
+        val effectiveTrialEndDate = if (isTrial) trialEndDate else null
+        val scheduleChanged = existing != null && (
+            existing.nextDueDate != effectiveNextDue ||
+                existing.cycleType != cycleType ||
+                existing.customCycleDays != customDays ||
+                existing.isTrial != isTrial ||
+                existing.trialEndDate != effectiveTrialEndDate
+            )
 
         val result = Subscription(
             id = existing?.id ?: 0L,
@@ -258,13 +266,13 @@ fun SubscriptionEditorScreen(
             anchorDay = safeAnchor,
             autoRenew = autoRenew,
             isTrial = isTrial,
-            trialEndDate = if (isTrial) trialEndDate else null,
+            trialEndDate = effectiveTrialEndDate,
             payMethod = payMethod.trim(),
             cancelPath = cancelPath.trim(),
             note = note.trim(),
             status = status,
             pendingConfirm = existing?.pendingConfirm ?: false,
-            pendingConfirmDueDate = existing?.pendingConfirmDueDate,
+            pendingConfirmDueDate = if (scheduleChanged) null else existing?.pendingConfirmDueDate,
             snoozedUntil = existing?.snoozedUntil,
             source = existing?.source ?: SubscriptionSource.MANUAL,
             createdAt = existing?.createdAt ?: Instant.now(),

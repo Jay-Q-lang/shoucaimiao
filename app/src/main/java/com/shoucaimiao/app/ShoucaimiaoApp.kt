@@ -1,6 +1,7 @@
 package com.shoucaimiao.app
 
 import android.app.Application
+import androidx.room.withTransaction
 import com.shoucaimiao.app.data.local.AppDatabase
 import com.shoucaimiao.app.data.local.VaultDatabase
 import com.shoucaimiao.app.data.preferences.SettingsDataStore
@@ -51,6 +52,8 @@ class AppContainer(val appContext: Application) {
     val paymentRepository: PaymentRecordRepository by lazy {
         PaymentRecordRepositoryImpl(database.paymentRecordDao())
     }
+    suspend fun <T> runAppDbTransaction(block: suspend () -> T): T =
+        database.withTransaction(block)
     val badgeManager: HyperOsBadgeManager by lazy { HyperOsBadgeManager(appContext) }
     val reminderScheduler: ReminderScheduler by lazy { ReminderScheduler(appContext) }
     val reminderCoordinator: ReminderCoordinator by lazy {

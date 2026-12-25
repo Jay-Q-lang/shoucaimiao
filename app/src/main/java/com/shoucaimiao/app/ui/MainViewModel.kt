@@ -12,6 +12,7 @@ import com.shoucaimiao.app.data.preferences.ThemePalette
 import com.shoucaimiao.app.domain.logic.BillingDateCalculator
 import com.shoucaimiao.app.domain.logic.DueWindowEvaluator
 import com.shoucaimiao.app.domain.logic.PaymentRecordFactory
+import com.shoucaimiao.app.domain.logic.PaymentRelinker
 import com.shoucaimiao.app.domain.logic.PaymentStatsCalculator
 import com.shoucaimiao.app.domain.logic.StatsCalculator
 import com.shoucaimiao.app.domain.logic.SubscriptionSpendSummary
@@ -409,22 +410,37 @@ class MainViewModel(
             val exportKeyToNewSubId = LinkedHashMap<Int, Long>()
             var importedPaymentCount = 0
             if (overwriteAll) {
-                val insertedIds = container.repository.replaceAllAndReturnIds(normalizedSubs)
-                bundle.subscriptions.forEachIndexed { idx, (exportKey, _) ->
-                    insertedIds.getOrNull(idx)?.let { newId ->
-                        exportKeyToNewSubId[exportKey] = newId
+                container.runAppDbTransaction {
+                    val oldSubs = container.repository.getAllOnce()
+                    val insertedIds = container.repository.replaceAllAndReturnIds(normalizedSubs)
+                    val newSubsWithIds = ArrayList<Subscription>(normalizedSubs.size)
+                    bundle.subscriptions.forEachIndexed { idx, (exportKey, _) ->
+                        insertedIds.getOrNull(idx)?.let { newId ->
+                            exportKeyToNewSubId[exportKey] = newId
+                            newSubsWithIds.add(normalizedSubs[idx].copy(id = newId))
+                        }
                     }
-                }
-                if (bundle.hasPaymentsSection) {
-                    val remappedPayments = bundle.payments.map { imp ->
-                        imp.record.copy(
-                            id = 0L,
-                            subscriptionId = imp.subscriptionExportKey?.let { exportKeyToNewSubId[it] },
-                            category = Subscription.normalizeCategory(imp.record.category)
+                    if (bundle.hasPaymentsSection) {
+                        val remappedPayments = bundle.payments.map { imp ->
+                            imp.record.copy(
+                                id = 0L,
+                                subscriptionId = imp.subscriptionExportKey?.let { exportKeyToNewSubId[it] },
+                                category = Subscription.normalizeCategory(imp.record.category)
+                            )
+                        }
+                        container.paymentRepository.replaceAll(remappedPayments)
+                        importedPaymentCount = remappedPayments.size
+                    } else {
+                        val existingPayments = container.paymentRepository.getAllOnce()
+                        val relinked = PaymentRelinker.relinkAfterSubscriptionReplace(
+                            oldSubscriptions = oldSubs,
+                            newSubscriptions = newSubsWithIds,
+                            payments = existingPayments
                         )
+                        if (relinked != existingPayments) {
+                            container.paymentRepository.replaceAll(relinked)
+                        }
                     }
-                    container.paymentRepository.replaceAll(remappedPayments)
-                    importedPaymentCount = remappedPayments.size
                 }
             } else {
                 bundle.subscriptions.forEachIndexed { idx, (exportKey, _) ->

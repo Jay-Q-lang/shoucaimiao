@@ -30,7 +30,7 @@
   - `data/`：`shoucaimiao.db`（Room `v3`，含 `MIGRATION_2_3`）与物理隔离 `vault.db`（Room `v1`）、`data/vault/`（双信封 `AES-256-GCM`、`AndroidKeystoreKekProvider`、`RecoveryCodeCodec`、`VaultBlobStore`、`VaultFileShredder`、`VaultSessionManager`）、Preferences DataStore、`ExchangeRateService`、`BackupManager`（`.json` v3）与 `ScmBackupManager`（`.scm` v2 流式加密包）
   - `notification/`：独立封装的多语言通知渠道、`HyperOsBadgeManager`、`OemLauncherBadgeHelper`、双语 `CatCopywriter`、`AlarmManager` 精准调度、`WorkManager` 每日兜底与协程 `Mutex` 防重协调器 `ReminderCoordinator`
   - `ui/`：强类型双语词典 `ui/i18n/`、极简主题 `ui/theme/`、矢量分类徽章 `ui/components/`、双视角统计与流水抽屉 `ui/stats/`、`ui/vault/`（原生锁屏认证、敏感剪贴板、保险箱列表/编辑/详情与多格式查看器）及全部核心页面
-- **单元测试**：**20 个测试套件共 113 项 JUnit 单元测试**全部通过
+- **单元测试**：**21 个测试套件共 120 项 JUnit 单元测试**全部通过
 - **SDK 版本**：`minSdk = 26`（Android 8.0），`targetSdk = 35`（Android 15）
 
 ### 📦 本地编译 APK 指南
@@ -87,7 +87,7 @@
 ### 🛠️ Tech Stack & Architecture
 - **Stack**: Kotlin 2.0, Jetpack Compose, Material 3, Room (`shoucaimiao.db` v3 with `MIGRATION_2_3` + isolated `vault.db` v1), Preferences DataStore, `AlarmManager` + `WorkManager`, zero heavy third-party crypto or biometric bloat (`minSdk = 26`, `targetSdk = 35`).
 - **Layered Modules**: `domain/` (pure Kotlin billing, due window, `PaymentRecordFactory`, `PaymentStatsCalculator`, stats, OEM, red/black zone & `LocalRedactor`), `data/` (Room DAOs, dual-envelope crypto, blob store, shredder, `.scm` v2 & `.json` v3 backup), `notification/` (bilingual channels, OEM badges, `Mutex`-guarded `ReminderCoordinator`), `ui/` (typed `AppStrings`, themes, dual-view Stats & `PaymentRecordEditorSheet`, Vault screens & viewers).
-- **Tests**: **20 JUnit test suites / 113 unit tests** passing.
+- **Tests**: **21 JUnit test suites / 120 unit tests** passing.
 
 ### 📦 Build Locally
 1. **Prerequisites**: JDK 17, Android SDK (`build-tools;35.0.0`, `platforms;android-36` or `android-35`), and `local.properties` (`sdk.dir=...`).

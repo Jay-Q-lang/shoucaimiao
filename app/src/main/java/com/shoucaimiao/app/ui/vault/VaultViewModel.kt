@@ -24,6 +24,7 @@ import com.shoucaimiao.app.data.vault.VaultAuthMode
 import com.shoucaimiao.app.data.vault.VaultBlobStore
 import com.shoucaimiao.app.data.vault.VaultFileShredder
 import com.shoucaimiao.app.data.vault.VaultMetaState
+import com.shoucaimiao.app.domain.logic.PaymentRelinker
 import com.shoucaimiao.app.domain.model.AttachmentKind
 import com.shoucaimiao.app.domain.model.MemoAttachmentMeta
 import com.shoucaimiao.app.domain.model.MemoCategory
@@ -1078,24 +1079,39 @@ class VaultViewModel(
                                 val normalizedSubs = stagedBundle.subscriptions.map {
                                     it.subscription.copy(id = 0L)
                                 }
-                                val insertedIds = container.repository.replaceAllAndReturnIds(normalizedSubs)
-                                stagedBundle.subscriptions.forEachIndexed { idx, rec ->
-                                    insertedIds.getOrNull(idx)?.let { newId ->
-                                        exportKeyToNewSubId[rec.exportKey] = newId
+                                container.runAppDbTransaction {
+                                    val oldSubs = container.repository.getAllOnce()
+                                    val insertedIds = container.repository.replaceAllAndReturnIds(normalizedSubs)
+                                    val newSubsWithIds = ArrayList<Subscription>(normalizedSubs.size)
+                                    stagedBundle.subscriptions.forEachIndexed { idx, rec ->
+                                        insertedIds.getOrNull(idx)?.let { newId ->
+                                            exportKeyToNewSubId[rec.exportKey] = newId
+                                            newSubsWithIds.add(normalizedSubs[idx].copy(id = newId))
+                                        }
                                     }
-                                }
-                                if (stagedBundle.hasPaymentsEntry) {
-                                    val remappedPayments = stagedBundle.payments.map { imp ->
-                                        imp.record.copy(
-                                            id = 0L,
-                                            subscriptionId = imp.subscriptionExportKey?.let {
-                                                exportKeyToNewSubId[it]
-                                            },
-                                            category = Subscription.normalizeCategory(imp.record.category)
+                                    if (stagedBundle.hasPaymentsEntry) {
+                                        val remappedPayments = stagedBundle.payments.map { imp ->
+                                            imp.record.copy(
+                                                id = 0L,
+                                                subscriptionId = imp.subscriptionExportKey?.let {
+                                                    exportKeyToNewSubId[it]
+                                                },
+                                                category = Subscription.normalizeCategory(imp.record.category)
+                                            )
+                                        }
+                                        container.paymentRepository.replaceAll(remappedPayments)
+                                        importedPaymentCount = remappedPayments.size
+                                    } else {
+                                        val existingPayments = container.paymentRepository.getAllOnce()
+                                        val relinked = PaymentRelinker.relinkAfterSubscriptionReplace(
+                                            oldSubscriptions = oldSubs,
+                                            newSubscriptions = newSubsWithIds,
+                                            payments = existingPayments
                                         )
+                                        if (relinked != existingPayments) {
+                                            container.paymentRepository.replaceAll(relinked)
+                                        }
                                     }
-                                    container.paymentRepository.replaceAll(remappedPayments)
-                                    importedPaymentCount = remappedPayments.size
                                 }
                                 val memosToReplace = stagedBundle.memos.map { memoRec ->
                                     memoRec.memo.copy(

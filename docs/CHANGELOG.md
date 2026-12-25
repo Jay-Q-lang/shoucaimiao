@@ -18,7 +18,8 @@
 - **Room `v2 -> v3` 无损升级与 `.json` v3 / `.scm` v2 向下兼容备份**：
   - `AppDatabase` 升级至 `version = 3` 并提供幂等无损 `MIGRATION_2_3`（为 `subscriptions` 新增 `pendingConfirmDueDate` 列，新建 `payment_records` 表及 `paidDate` / `subscriptionId` 索引）。
   - `BackupManager`（`.json` `schemaVersion = 3`）与 `ScmBackupManager`（`.scm` `schemaVersion = 2`，新增可选 `payments.json`）完整导出与导入实付流水并重建订阅软关联映射，同时 100% 向下兼容旧版 `.json`（`v1`/`v2`）与 `.scm`（`v1`）导入且绝不清空已有流水。
-- **单元测试扩充**：新增 `PaymentRecordEntityAndMigrationTest`、`PaymentRecordAndStatsTest`、`ReminderCoordinatorPaymentTest`，并扩充 `BillingDateCalculatorTest`、`OverdueReconcilerTest`、`DueWindowEvaluatorTest`、`CatCopywriterTest`、`BackupManagerTest`、`VaultBlobAndScmBackupTest`、`SubscriptionEntityMapperTest` 与 `AppStringsTest`，全套测试扩充至 **20 个测试套件共 113 项 JUnit 单元测试**并全部通过。
+  - **覆盖恢复事务原子化与旧版备份流水自动重连**：覆盖导入（`.json` / `.scm`）的订阅与流水写入统一包裹于 `shoucaimiao.db` 事务中，导入旧版无流水备份（`.json` `v1`/`v2` 或 `.scm` `v1`）时自动通过 `PaymentRelinker` 按唯一归一化名称将保留的本地 `payment_records` 重连至新订阅 ID（重名或已删项置空，绝不误挂或导致重复入账）；订阅编辑页修改计费日期/周期/试用信息时自动清除过期的 `pendingConfirmDueDate`。
+- **单元测试扩充**：新增 `PaymentRecordEntityAndMigrationTest`、`PaymentRecordAndStatsTest`、`PaymentRelinkerTest`、`ReminderCoordinatorPaymentTest`，并扩充 `BillingDateCalculatorTest`、`OverdueReconcilerTest`、`DueWindowEvaluatorTest`、`CatCopywriterTest`、`BackupManagerTest`、`VaultBlobAndScmBackupTest`、`SubscriptionEntityMapperTest` 与 `AppStringsTest`，全套测试扩充至 **21 个测试套件共 120 项 JUnit 单元测试**并全部通过。
 
 ## [0.1.4.1] - 2026-12-14
 ### 修复（Fixed）
